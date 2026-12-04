@@ -5921,8 +5921,18 @@ class WebSocketBridge:
                             gas = int(call.estimate_gas({"from": a}) * 12 // 10)
                             need = gas * gas_price - int(w3.eth.get_balance(a))
                             if need > 0:
+                                # Hedera counts native value in tinybar
+                                # (10**10 wei) and refuses a remainder; its
+                                # first transfer to a key creates the
+                                # account, which costs more than 21,000 gas.
+                                need = -(-need // 10**10) * 10**10
+                                top_up = {"from": op.address, "to": a, "value": need}
+                                try:
+                                    top_gas = int(w3.eth.estimate_gas(top_up) * 12 // 10)
+                                except Exception:  # noqa: BLE001 - an EVM chain without a quirk
+                                    top_gas = 21_000
                                 item["gas_tx"] = _send({
-                                    "to": a, "value": need, "gas": 21_000,
+                                    "to": a, "value": need, "gas": max(21_000, top_gas),
                                     "gasPrice": gas_price, "chainId": chain_id,
                                     "nonce": next_nonce(w3, op.address)}, op_key)
                             item["tx"] = _send(call.build_transaction({
