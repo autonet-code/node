@@ -52,3 +52,41 @@ def test_reset_chain_is_followed():
     assert tx_nonce.next_nonce(w3, A) == 40
     w3.eth.count = 0                          # a fresh chain
     assert tx_nonce.next_nonce(w3, A) == 0
+
+
+class _HederaEth(_Eth):
+    """No mempool: the count moves only when a send reaches consensus, here
+    after ``lands_after`` reads."""
+
+    chain_id = 296
+
+    def __init__(self, count, lands_after):
+        super().__init__(count)
+        self.reads, self.lands_after = 0, lands_after
+
+    def get_transaction_count(self, address, block="latest"):
+        self.reads += 1
+        if self.reads == self.lands_after:
+            self.count += 1
+        return super().get_transaction_count(address, block)
+
+
+def test_no_mempool_chain_waits_for_the_previous_send(monkeypatch):
+    tx_nonce.reset()
+    monkeypatch.setattr(tx_nonce, "POLL_SECS", 0)
+    w3 = _W3(7)
+    w3.eth = _HederaEth(7, lands_after=4)
+    assert tx_nonce.next_nonce(w3, A) == 7
+    # The second send waits until nonce 7 is on the chain, then takes 8.
+    assert tx_nonce.next_nonce(w3, A) == 8
+    assert w3.eth.reads == 4
+
+
+def test_no_mempool_chain_frees_a_nonce_that_never_lands(monkeypatch):
+    tx_nonce.reset()
+    monkeypatch.setattr(tx_nonce, "POLL_SECS", 0)
+    monkeypatch.setattr(tx_nonce, "STALE_SECS", 0.05)
+    w3 = _W3(7)
+    w3.eth = _HederaEth(7, lands_after=10**9)
+    assert tx_nonce.next_nonce(w3, A) == 7
+    assert tx_nonce.next_nonce(w3, A) == 7
