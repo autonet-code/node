@@ -251,6 +251,21 @@ def _get_logs_range(event, from_block: int, to_block: int):
         return event.get_logs(fromBlock=from_block, toBlock=to_block)
 
 
+# How RPCs say an eth_getLogs span is too large: "block range" (most),
+# "exceed the maximum allowed duration of 7 days" (Hedera's relay, -32004),
+# "query returned more than 10000 results" and the like. A rate limit
+# (HTTP 429) is not a span error: splitting would only send more requests.
+_SPAN_ERROR_MARKERS = ("range", "duration", "-32004", "-32005", "too large",
+                       "more than", "exceed", "limit")
+
+
+def _span_too_large(e: Exception) -> bool:
+    text = str(e).lower()
+    if "429" in text or "rate limit" in text or "too many requests" in text:
+        return False
+    return any(m in text for m in _SPAN_ERROR_MARKERS)
+
+
 def _get_logs(event, w3, address: str, to_block: int,
               start_block: Optional[int] = None):
     """Fetch an event's logs [deployment, to_block], splitting the
@@ -269,7 +284,7 @@ def _get_logs(event, w3, address: str, to_block: int,
         try:
             out.extend(_get_logs_range(event, lo, hi))
         except Exception as e:
-            if lo >= hi or "range" not in str(e).lower():
+            if lo >= hi or not _span_too_large(e):
                 raise
             mid = (lo + hi) // 2
             spans.append((mid + 1, hi))

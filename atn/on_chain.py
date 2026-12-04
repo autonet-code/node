@@ -50,6 +50,24 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
+def _scan_start(config: Any, w3: Any, address: str) -> int:
+    """First block of a log scan over a jurisdiction contract: the
+    configured ``deploy_block``, else the block where ``address`` got its
+    code (found once and cached). A jurisdiction joined by its Registry
+    address has no configured block, and scanning from block 0 in
+    1000-block chunks never finishes on a chain with tens of millions of
+    blocks (Hedera)."""
+    configured = int(getattr(config, "deploy_block", 0) or 0)
+    if configured > 0:
+        return configured
+    try:
+        from nodes.common.voice_state import _deployment_block
+        return int(_deployment_block(w3, address))
+    except Exception as e:  # noqa: BLE001 - a failed search scans from 0, as before
+        log.debug("deployment block of %s not found: %s", address, e)
+        return 0
+
+
 # ABI for Substrate.sol — only the surface we actually call. Kept inline
 # so on_chain.py doesn't need the artifact JSON to load.
 SUBSTRATE_ABI = [
@@ -1729,7 +1747,7 @@ class OnChainService:
         with _CLAIMED_LOCK:
             state = _CLAIMED_CACHE.get(key)
             if state is None:
-                start = int(getattr(self.config, "deploy_block", 0) or 0)
+                start = _scan_start(self.config, w3, contract.address)
                 state = {"next": start, "totals": {}}
                 _CLAIMED_CACHE[key] = state
             topic0 = "0x" + Web3.keccak(
@@ -1740,7 +1758,7 @@ class OnChainService:
             if int(state["next"]) > last + 1:
                 # A chain behind what was read (a local chain restarted):
                 # sum again from the start.
-                state["next"] = int(getattr(self.config, "deploy_block", 0) or 0)
+                state["next"] = _scan_start(self.config, w3, contract.address)
                 state["totals"] = {}
             block = int(state["next"])
             while block <= last:
@@ -1845,7 +1863,7 @@ class OnChainService:
             w3 = self._get_web3()
             contract = self._get_contract(w3)
             addr = w3.to_checksum_address(address)
-            start = int(getattr(self.config, "deploy_block", 0) or 0)
+            start = _scan_start(self.config, w3, contract.address)
             paid = self._service_payments_to(w3, contract, addr, start)
             try:
                 smc = ServiceMarketClient(self.config)
