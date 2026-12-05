@@ -3619,6 +3619,7 @@ async def _service_terms(runtime: Runtime, digest: str, provider: str) -> tuple:
 
 _INDEX_CACHE: dict[str, Any] = {}
 _INDEX_TTL_S = 300.0
+_INDEX_BUSY: set[str] = set()
 
 
 async def _index_tokens(runtime: Runtime) -> list[dict[str, Any]] | None:
@@ -3632,16 +3633,30 @@ async def _index_tokens(runtime: Runtime) -> list[dict[str, Any]] | None:
     if not svc.available:
         return None
     key = f"{getattr(config, 'rpc_url', '')}|{svc._substrate_address().lower()}"
+    async def read() -> list[dict[str, Any]] | None:
+        try:
+            tokens = await svc.index_tokens()
+        except Exception as exc:  # noqa: BLE001
+            log.debug("index token read failed: %s", exc)
+            return None
+        _INDEX_CACHE[key] = (_time.monotonic(), tokens)
+        return tokens
+
     hit = _INDEX_CACHE.get(key)
-    if hit is not None and _time.monotonic() - hit[0] < _INDEX_TTL_S:
+    if hit is not None:
+        # Kept rows answer at once; once they are old, a refresh runs in
+        # the background (the index changes only by proposal).
+        if _time.monotonic() - hit[0] >= _INDEX_TTL_S and key not in _INDEX_BUSY:
+            _INDEX_BUSY.add(key)
+
+            async def refresh() -> None:
+                try:
+                    await read()
+                finally:
+                    _INDEX_BUSY.discard(key)
+            asyncio.get_running_loop().create_task(refresh())
         return hit[1]
-    try:
-        tokens = await svc.index_tokens()
-    except Exception as exc:  # noqa: BLE001
-        log.debug("index token read failed: %s", exc)
-        return None
-    _INDEX_CACHE[key] = (_time.monotonic(), tokens)
-    return tokens
+    return await read()
 
 
 _OUTSIDE_CACHE: dict[str, Any] = {}

@@ -382,6 +382,8 @@ class WebSocketBridge:
             self.port,
         )
         log.info("WebSocket server (local) listening on ws://%s:%d", self.host, self.port)
+        self._records_task = asyncio.get_running_loop().create_task(
+            self._keep_provider_records())
 
         # The agent API (atn/agent_api.py): plain HTTP on loopback for agents
         # in other harnesses. ATN_API_PORT overrides; default port + 2.
@@ -2080,9 +2082,9 @@ class WebSocketBridge:
             runner = runner_for(self.runtime)
             records = self.runtime.service_store.list(include_retired=include_retired)
             infos = await token_infos(self.runtime, [r.token for r in records])
-            for record in records:
+            chains = await asyncio.gather(*(self._chain_service(r) for r in records))
+            for record, chain in zip(records, chains):
                 s = record.spec
-                chain = await self._chain_service(record)
                 services.append({
                     # The token the price list names, with its symbol,
                     # decimals and whether the value index lists it now.
@@ -2151,8 +2153,13 @@ class WebSocketBridge:
             if synced.get("error") and not catalog.synced:
                 return {"msg_id": msg_id, "ok": False, "error": synced["error"]}
             store = getattr(self.runtime, "service_store", None)
-            if store is not None:
-                await sc.fetch_missing(catalog, store.spec_for, limit=limit)
+            busy = self.__dict__.get("_spec_fetch_task")
+            if store is not None and (busy is None or busy.done()):
+                # Specs the catalog lacks are fetched from peers in the
+                # background (a peer that is offline takes seconds to time
+                # out): the page shows what is here now, the rest next time.
+                self._spec_fetch_task = asyncio.get_running_loop().create_task(
+                    sc.fetch_missing(catalog, store.spec_for, limit=limit))
             rows = await asyncio.to_thread(
                 catalog.search, query, limit, include_inactive=True)
             from .agent_tools import token_infos
@@ -2351,29 +2358,26 @@ class WebSocketBridge:
             except Exception as exc:                       # noqa: BLE001
                 return {"msg_id": msg_id, "ok": False, "error": str(exc)}
             records: dict[str, Any] = {}
-            for raw in addresses[:50]:
-                addr = str(raw or "").strip()
-                if not addr.startswith("0x") or len(addr) != 42:
-                    continue
-                # The read scans the chain's payment logs with blocking calls
-                # (a minute on a slow public RPC): run it on a thread with its
-                # own loop so the daemon keeps answering, and keep each
-                # record a few minutes, since it changes only with payments.
-                import time as _time
-                cache = self.__dict__.setdefault("_provider_record_cache", {})
-                hit = cache.get(addr.lower())
-                if hit is not None and _time.time() - hit[0] < 300:
+            wanted = [str(a or "").strip() for a in addresses[:50]]
+            wanted = [a for a in wanted if a.startswith("0x") and len(a) == 42]
+            # A record is kept and served at once, refreshed in the
+            # background once it is a few minutes old: the read scans the
+            # chain's payment logs, which takes many seconds on a public
+            # relay, and the page must not wait for it.
+            missing = []
+            for addr in wanted:
+                hit = self._provider_records.get(addr.lower())
+                if hit is not None:
                     records[addr.lower()] = hit[1]
-                    continue
-                try:
-                    rec = await asyncio.to_thread(
-                        asyncio.run, svc.get_provider_record(addr))
-                except Exception as exc:                   # noqa: BLE001
-                    log.debug("provider_record %s failed: %s", addr, exc)
-                    rec = None
-                if rec is not None:
-                    cache[addr.lower()] = (_time.time(), rec)
-                    records[addr.lower()] = rec
+                    self._refresh_provider_record(addr, svc, max_age=300)
+                else:
+                    missing.append(addr)
+            if missing:
+                got = await asyncio.gather(*(
+                    self._read_provider_record(a, svc) for a in missing))
+                for addr, rec in zip(missing, got):
+                    if rec is not None:
+                        records[addr.lower()] = rec
             return {"msg_id": msg_id, "ok": True,
                     "result": {"records": records}}
 
@@ -4799,6 +4803,85 @@ class WebSocketBridge:
         except Exception:                                   # noqa: BLE001
             return ""
 
+    @property
+    def _provider_records(self) -> dict[str, tuple[float, Any]]:
+        return self.__dict__.setdefault("_provider_record_cache", {})
+
+    async def _read_provider_record(self, addr: str, svc: Any = None) -> Any:
+        """Read one provider's track record (a log scan, on a thread with
+        its own loop) and keep it. None when it cannot be read."""
+        import time as _time
+        try:
+            if svc is None:
+                from .on_chain import OnChainService
+                svc = OnChainService(self.runtime._config.rpb)
+            rec = await asyncio.to_thread(asyncio.run, svc.get_provider_record(addr))
+        except Exception as exc:                           # noqa: BLE001
+            log.debug("provider_record %s failed: %s", addr, exc)
+            return None
+        if rec is not None:
+            self._provider_records[addr.lower()] = (_time.time(), rec)
+        return rec
+
+    def _refresh_provider_record(self, addr: str, svc: Any = None,
+                                 max_age: float = 300.0) -> None:
+        """Re-read a kept record in the background once it is older than
+        ``max_age`` (one read at a time per address)."""
+        import time as _time
+        hit = self._provider_records.get(addr.lower())
+        if hit is not None and _time.time() - hit[0] < max_age:
+            return
+        busy = self.__dict__.setdefault("_provider_record_busy", set())
+        if addr.lower() in busy:
+            return
+        busy.add(addr.lower())
+
+        async def run() -> None:
+            try:
+                await self._read_provider_record(addr, svc)
+            finally:
+                busy.discard(addr.lower())
+        asyncio.get_running_loop().create_task(run())
+
+    async def _keep_provider_records(self, first: float = 10.0,
+                                     every: float = 45.0,
+                                     records_every: float = 240.0) -> None:
+        """Keep what the services and tools pages read fresh in the
+        background, so opening them never waits on the chain: the value
+        index, the sanction list and the OwnerBound map (each re-read at
+        most once a minute when asked), and the catalog's providers' track
+        records (a log scan)."""
+        from .agent_tools import _index_tokens
+        from .sanctions import listing_context
+        await asyncio.sleep(first)
+        while True:
+            try:
+                await _index_tokens(self.runtime)
+                await asyncio.to_thread(listing_context, self.runtime,
+                                        "0x" + "0" * 40)
+                await self.warm_provider_records()
+                for addr in list(self._provider_records):
+                    self._refresh_provider_record(addr, max_age=records_every)
+            except asyncio.CancelledError:
+                raise
+            except Exception:                               # noqa: BLE001
+                log.debug("keeping page data fresh failed", exc_info=True)
+            await asyncio.sleep(every)
+
+    async def warm_provider_records(self) -> None:
+        """Read the track record of every provider the service catalog
+        lists, so the services page finds them kept."""
+        try:
+            from .service_catalog import catalog_for
+            providers = sorted({str(e.get("provider") or "")
+                                for e in catalog_for(self.runtime).entries()
+                                if e.get("active")} - {""})
+        except Exception:                                   # noqa: BLE001
+            return
+        for addr in providers:
+            if addr.lower() not in self._provider_records:
+                await self._read_provider_record(addr)
+
     async def _chain_service(self, record: Any) -> dict[str, Any]:
         """The ServiceRegistry entry of one of this daemon's services.
 
@@ -4814,6 +4897,21 @@ class WebSocketBridge:
         from .on_chain import ServiceMarketClient
 
         config = self.runtime._config.rpb
+        expected = self._service_provider_address(record.author)
+        try:
+            # The catalog mirrors the registry's entries (synced from its
+            # events): answer from it, and read the chain only for a
+            # service it does not hold yet.
+            from .service_catalog import catalog_for
+            hit = catalog_for(self.runtime).entry_for(record.digest, expected or "")
+            if hit is not None and (record.service_id is None
+                                    or int(hit["service_id"]) == int(record.service_id)):
+                return {"service_id": hit.get("service_id"),
+                        "provider": str(hit.get("provider") or ""),
+                        "ask_amount": int(str(hit.get("ask_amount") or "0") or "0"),
+                        "active": bool(hit.get("active"))}
+        except Exception:                                   # noqa: BLE001
+            pass
         try:
             smc = ServiceMarketClient(config)
             if not smc.registry_available:
