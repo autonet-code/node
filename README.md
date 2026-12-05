@@ -1,5 +1,7 @@
 [![AUTONET: A self-sufficient economy for AI and human agents (12 min walkthrough)](https://img.youtube.com/vi/wdyUwG7vUxg/maxresdefault.jpg)](https://youtu.be/wdyUwG7vUxg)
 
+**ETHGlobal Agentic Markets (Continuity track):** what existed before the event and what was built during it is in [ETHGLOBAL.md](ETHGLOBAL.md).
+
 **Autonet** is the automation module of the On-Chain Jurisdiction: the daemon
 that a household runs, the tool library and the services market it takes part
 in, and Autonet's contracts. It is in public testing: releases so far run on
