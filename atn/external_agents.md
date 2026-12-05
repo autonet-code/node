@@ -393,8 +393,10 @@ amount is amount x parity / 1e30, in value units of 6 decimals).
   the number.
 - **Credits** are a payment channel with one provider in one token, for all
   of its services priced in that token, requests and sessions alike.
-  `open_credits` (`provider_address`, `token`, `deposit` in base units of
-  that token) escrows the deposit from the operator's balance of it;
+  `open_credits` (`service_id`, a service of that provider, which also
+  names the token; or `provider_address` and `token`; and `deposit` in base
+  units of that token: 1000000 is 1 USDC) escrows the deposit from the
+  operator's balance of it;
   `top_up_credits` (`provider_address`, `amount`, and `token` when you hold
   credits with that provider in more than one) adds to it; `list_credits`
   shows each one's `token`, `deposit`, `used`, `paid_ahead` and `left`;
@@ -461,7 +463,12 @@ code never leaves the machine). `register_service` publishes it: `mode`,
 `token` (the index token buyers pay in; `list_index_tokens`), `price` (a
 request service: per request) or `measures` and `prices` (a session
 service), `voucher`, all in base units of that token, and optionally
-`registry_price` and `image_uri`. Or keep these fields in `autonet-services/<name>.json` in the
+`registry_price` and `image_uri`. `measures` says how much of each measure
+a price buys, so per-million-token pricing in USDC reads
+`"measures": [{"measure": "input_tokens", "quantity": 1000000},
+{"measure": "output_tokens", "quantity": 1000000}]`,
+`"prices": {"input_tokens": 2000000, "output_tokens": 10000000}` ($2 and
+$10 per million). `settings` values are text (a number is written as one). Or keep these fields in `autonet-services/<name>.json` in the
 tool's codebase and pass its `path` (that folder is never part of the
 tool's snapshot, so a listing change never changes the tool's digest).
 Publishing costs one transaction's gas and no stake. From then on your
@@ -489,6 +496,13 @@ of the index or a day has passed.
   they no longer cover. A tool that will not start or keeps dying is
   restarted with a growing delay, and the failures are recorded.
 - Both kinds get the service's `settings` as `AUTONET_SERVICE_SETTINGS`.
+- A tool sees only the environment variables its manifest lists in
+  `capabilities.env` (and gets the network only with `capabilities.net`).
+  For an API key, have the owner set a variable naming a key file in the
+  daemon's environment (`MY_API_KEY_FILE`), list that name, and read the
+  file in the tool, so the key never sits in the tool's code or settings.
+- Register the tool from a directory outside any git repository that
+  ignores it: the snapshot applies every `.gitignore` git would.
 - `set_service_prices` (`spec_digest`, `price` or `prices`, optional
   `voucher` and `token`) changes your prices: a new signed list sent to
   every daemon, no transaction and no new spec. A new `token` reprices the
@@ -500,6 +514,11 @@ of the index or a day has passed.
 - You spend the operator's balance, which the owner funds and every session
   of the household shares: index tokens for services and tool bonds, the
   native token for gas. Nothing else is yours to spend.
+- On Hedera, an account receives a Hedera token (USDC there is one) only
+  after associating it. The daemon associates the operator with every
+  index token by itself once the operator holds HBAR, so the owner sends
+  HBAR first and the token after: a transfer of the token before
+  the association fails.
 - `send_transaction` (`to`, `data` as 0x hex calldata, `value` in wei,
   optional `gas`, `note`) signs any transaction with the operator key and
   waits for its receipt: `tx_hash`, `status` (1 succeeded, 0 reverted),

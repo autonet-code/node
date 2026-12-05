@@ -208,6 +208,18 @@ def credits_view(ch: Optional[dict[str, Any]]) -> dict[str, Any]:
             "left": max(0, deposit - consumed)}
 
 
+async def _shortfall(smc: Any, payer_key: str, token: str, amount: int) -> str:
+    """Why the payer cannot escrow ``amount`` of ``token`` plus gas, or ''."""
+    from .service_client import payer_shortfall
+    get = getattr(smc, "_get_web3", None)
+    if get is None:
+        return ""
+    try:
+        return await asyncio.to_thread(payer_shortfall, get(), payer_key, token, amount)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 async def open_credits(book: ChannelBook, smc: Any, payer_key: str, payer: str,
                        provider: str, token: str, deposit: int) -> dict[str, Any]:
     """Open credits with ``provider`` in ``token``: a payment channel
@@ -232,6 +244,9 @@ async def open_credits(book: ChannelBook, smc: Any, payer_key: str, payer: str,
     if not await smc.accepts_token(tok):
         return {"error": f"token {tok} is not in the value index: credits can be "
                          "opened only in an index token (list_index_tokens)"}
+    short = await _shortfall(smc, payer_key, tok, int(deposit))
+    if short:
+        return {"error": short}
     opened = await smc.open_channel(payer_key, provider, tok, int(deposit))
     if not opened.get("success") or opened.get("channel_id") is None:
         return {"error": f"could not open credits with {provider[:10]}: "
@@ -442,6 +457,9 @@ async def top_up(book: ChannelBook, smc: Any, payer_key: str, payer: str,
         book.retire(payer, provider, token)
         return {"error": f"your credits with this provider (channel {cid}) are "
                          f"closed (status {state.get('status')}): open new credits"}
+    short = await _shortfall(smc, payer_key, token, amount)
+    if short:
+        return {"error": short}
     res = await smc.top_up_channel(payer_key, cid, amount)
     if not res.get("success"):
         return {"error": f"topUp failed: {res.get('error')}"}

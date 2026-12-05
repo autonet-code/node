@@ -68,7 +68,7 @@ from .service_spec import (
 log = logging.getLogger(__name__)
 
 SYNC_INTERVAL = 60.0
-ANNOUNCE_INTERVAL = 1800.0
+ANNOUNCE_INTERVAL = 300.0
 LOG_CHUNK = 1000
 MAX_CHUNKS_PER_SYNC = 50
 MAX_SPEC_BYTES = 64 * 1024
@@ -151,7 +151,8 @@ class ServiceCatalog:
             from .tool_search import ToolSearchIndex
             vec_path = None
             if self._path is not None:
-                vec_path = self._path.parent.parent / "search" / "service_vectors.jsonl"
+                vec_path = (self._path.parent.parent / "search"
+                            / self._path.name.replace("catalog", "service_vectors").replace(".json", ".jsonl"))
             self._index = ToolSearchIndex(vec_path, text_of=service_embedding_text,
                                           tokens_of=service_keyword_tokens)
         for digest, spec in self._specs.items():
@@ -616,7 +617,11 @@ def catalog_for(runtime: Any) -> ServiceCatalog:
         return cat
     path = None
     try:
-        path = Path(runtime._config.data_dir) / "services" / "catalog.json"
+        # One file per ServiceRegistry: a daemon that switches jurisdiction
+        # must not list the services of the one it left.
+        reg = str(getattr(runtime._config.rpb, "service_registry_address", "") or "").lower()
+        name = f"catalog_{reg[2:10]}.json" if reg.startswith("0x") else "catalog.json"
+        path = Path(runtime._config.data_dir) / "services" / name
     except Exception:  # noqa: BLE001 (no data dir: in memory)
         path = None
     cat = ServiceCatalog(runtime, path)

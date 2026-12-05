@@ -203,7 +203,12 @@ def snapshot(root: Path) -> tuple[dict[str, Any], str, bytes]:
              for rel in list_files(root, meta.get("exclude"))}
     entry = str(meta["entrypoint"]).replace("\\", "/")
     if entry not in files:
-        raise TreeError(f"entrypoint '{entry}' is not in the snapshot")
+        outer = _outer_gitignores(root.resolve())
+        why = (": the .gitignore files of the git repository the tool sits in "
+               "apply to it too (a build/ or tools/ ignore, say): move the tool "
+               "out of that repository, or un-ignore its path" if outer else
+               ": the tool's .gitignore or the manifest's 'exclude' leaves it out")
+        raise TreeError(f"entrypoint '{entry}' is not in the snapshot{why}")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for rel in sorted(files):

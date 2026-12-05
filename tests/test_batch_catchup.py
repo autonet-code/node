@@ -106,6 +106,19 @@ class TestCloseCatchup:
         assert (fa.close_result["authoritative_payload"]
                 == fb.close_result["authoritative_payload"])
 
+    def test_catch_up_open_epoch_asks_now_until_nothing_is_new(self):
+        kp = Keypair.generate()
+        d = _driver(_Buffer(kp, []), _window(), BASE - 500)   # long before the close
+        replies, calls = [3, 1, 0, 5], []
+
+        def catchup(floor):
+            calls.append(floor)
+            return replies[len(calls) - 1]
+        d.catchup = catchup
+        assert d.catch_up_open_epoch() == 4
+        # Everything peers still log, not only the open epoch.
+        assert calls == [0.0] * 3
+
     def test_catchup_runs_once_per_window_and_failure_is_harmless(self):
         kp = Keypair.generate()
         buf = _Buffer(kp, [_batch(kp, 1, BASE - 10)])

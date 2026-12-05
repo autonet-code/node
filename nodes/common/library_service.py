@@ -377,6 +377,37 @@ class LibraryService:
                 out.append(digest)
         return out
 
+    def set_imported_tools(self, imported: Dict[str, str]) -> Dict[str, int]:
+        """Follow the Registry's imported tools (``{digest: source}``, see
+        ``nodes/common/imported_tools.py``): each listed digest is queued for
+        a fetch like a gossiped registration, and a digest dropped from the
+        list leaves the search index unless it was also registered here.
+
+        Imported tools never enter the epoch buffer, so the close never sees
+        them: they earn nothing and conclude nothing in this jurisdiction."""
+        imported = {str(d).lower(): str(s) for d, s in (imported or {}).items()}
+        with self._lock:
+            before = dict(getattr(self, "_imported_tools", {}) or {})
+            self._imported_tools = imported
+            queued = 0
+            for digest, source in imported.items():
+                if (self._artifact_index.has(digest) or digest in self._pruned_tools
+                        or digest in self._pending_remote_manifests):
+                    continue
+                self._pending_remote_manifests[digest] = {"imported_from": source}
+                queued += 1
+            dropped = [d for d in before if d not in imported
+                       and d not in self._registrations]
+            for d in dropped:
+                self._pending_remote_manifests.pop(d, None)
+                self._manifest_fetch_lease.pop(d, None)
+            removed = self._artifact_index.remove(dropped) if dropped else 0
+        return {"queued": queued, "removed": int(removed or 0)}
+
+    def imported_source(self, digest: str) -> str:
+        """The source jurisdiction a tool was imported from, or ''."""
+        return (getattr(self, "_imported_tools", {}) or {}).get(str(digest).lower(), "")
+
     def pending_remote_manifest_count(self) -> int:
         with self._lock:
             return len(self._pending_remote_manifests)

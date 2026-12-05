@@ -1635,6 +1635,46 @@ class OnChainService:
                 out.append(info)
         return out
 
+    async def ensure_token_associations(self, private_key: str) -> dict[str, Any]:
+        """On Hedera, associate the key's account with every index token
+        that is a Hedera token (a long-zero address), so it can receive
+        them: a fresh account refuses an unassociated token, and an owner's
+        transfer of it to the operator reverts. Uses the token's own
+        ``associate()`` (HIP-719), paid in HBAR, so it waits until the
+        account holds some. Elsewhere it does nothing.
+        Returns ``{hedera, associated: [...], pending: [...], reason?}``."""
+        from eth_account import Account
+
+        out: dict[str, Any] = {"hedera": False, "associated": [], "pending": []}
+        w3 = self._get_web3()
+        if int(self.config.chain_id or w3.eth.chain_id) not in (295, 296):
+            return out
+        out["hedera"] = True
+        account = Account.from_key(private_key)
+        abi = [{"name": "isAssociated", "type": "function", "inputs": [],
+                "outputs": [{"type": "bool"}], "stateMutability": "view"},
+               {"name": "associate", "type": "function", "inputs": [],
+                "outputs": [{"type": "int256"}], "stateMutability": "nonpayable"}]
+        tokens = [t for t in self._index_candidates(w3, self._get_contract(w3))
+                  if int(str(t), 16) < 2 ** 64]
+        for t in tokens:
+            hts = w3.eth.contract(address=w3.to_checksum_address(t), abi=abi)
+            try:
+                if hts.functions.isAssociated().call({"from": account.address}):
+                    continue
+            except Exception:  # noqa: BLE001 (no account yet: not associated)
+                pass
+            if int(w3.eth.get_balance(account.address)) == 0:
+                out["pending"].append(str(t).lower())
+                out["reason"] = (f"{account.address} holds no HBAR to pay for "
+                                 "associating the index tokens")
+                continue
+            receipt, _ = self._send_tx(w3, account, hts.functions.associate(),
+                                       mult=11, floor=0)
+            (out["associated"] if receipt.status == 1 else out["pending"]).append(
+                str(t).lower())
+        return out
+
     async def accepts_token(self, token: str) -> bool:
         """``Substrate.acceptsToken(token)``: a payment in it can be made
         now. False on a read failure or a malformed address."""

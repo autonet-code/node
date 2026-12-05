@@ -73,6 +73,7 @@ MAX_DATA_BYTES = 1024 * 1024
 WRITE_CHUNK = 65000  # Noise's 65535-byte limit with yamux's header on top
 OPEN_TIMEOUT = 60.0          # the provider's check reads the chain
 VOUCHER_WAIT = 30.0          # unpaid usage this long ends the session
+BALANCE_EVERY = 1.0          # the provider reports usage at most this often
 CLOSE_WAIT = 5.0             # a closing side waits this long for the other's close
 DATA_BUFFER_FRAMES = 64
 
@@ -224,6 +225,7 @@ class ServiceSession:
         self._changed = trio.Event()
         self._asked = False
         self._buyer_done = ""        # why the buyer pays no more
+        self._reported = (-1, 0.0)   # the last balance sent: (consumed, when)
         # Buyer side.
         self.voucher_source: Optional[Callable[[int, int], Awaitable[Optional[dict]]]] = None
         self.on_balance: Optional[Callable[[int, int], Any]] = None
@@ -267,6 +269,9 @@ class ServiceSession:
                 await changed.wait()
         if self.closed:
             raise SessionClosed(self.close_reason or "session closed")
+        if ledger.paid_up():
+            await self._report_balance()
+            return
         if not ledger.paid_up():
             reason = ("the buyer stopped paying: " + self._buyer_done
                       if self._buyer_done else
@@ -286,6 +291,8 @@ class ServiceSession:
     async def aclose(self, reason: str = "") -> None:
         if self.closed:
             return
+        with trio.CancelScope(shield=True), trio.move_on_after(2):
+            await self._report_balance(force=True)
         self.closed = True
         self.close_reason = reason or "closed"
         with trio.CancelScope(shield=True), trio.move_on_after(3):
@@ -323,6 +330,31 @@ class ServiceSession:
 
     async def _send_control(self, msg: dict) -> None:
         await self._write(KIND_CONTROL, _control(msg))
+
+    async def _report_balance(self, force: bool = False) -> None:
+        """Provider: tell the buyer what the session has used so far, at
+        most every ``BALANCE_EVERY`` seconds (and at the end), so the
+        buyer's credits show it without waiting for the next voucher."""
+        if self.role != "provider" or self.ledger is None or self.closed:
+            return
+        consumed, cumulative = self.ledger.balance()
+        last, when = self._reported
+        now = trio.current_time()
+        if int(consumed) == last or (not force and now - when < BALANCE_EVERY):
+            return
+        self._reported = (int(consumed), now)
+        try:
+            await self._send_control({"type": "balance", "consumed": int(consumed),
+                                      "cumulative": int(cumulative)})
+        except Exception:  # noqa: BLE001 (the far end is gone)
+            pass
+
+    async def _balance_loop(self) -> None:
+        """Provider: report usage while the session lasts (usage a tool
+        reports after its reply reaches the buyer within a second)."""
+        while not self.closed:
+            await trio.sleep(BALANCE_EVERY)
+            await self._report_balance()
 
     async def _ask(self) -> None:
         if self._asked or self.closed or self._buyer_done or self.ledger is None:
@@ -576,6 +608,7 @@ async def serve_incoming(raw: Any, handler: Optional[SessionHandler], *,
         async with trio.open_nursery() as nursery:
             session._cancel, session._nursery = nursery.cancel_scope, nursery
             nursery.start_soon(session._reader)
+            nursery.start_soon(session._balance_loop)
             try:
                 await handler.serve(session)
             except SessionClosed:

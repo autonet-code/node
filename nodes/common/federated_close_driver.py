@@ -556,6 +556,27 @@ class FederatedCloseDriver:
             self._save_in_flight(number, epoch_id)
         return members, epoch_id
 
+    def catch_up_open_epoch(self, rounds: int = 20) -> int:
+        """Ask peers now for the open epoch's batches this daemon is missing
+        (a daemon that just joined, or slept), instead of waiting for the
+        close: the tools and services registered earlier in the epoch reach
+        its search index at once. The close still asks again before it
+        closes. Returns how many batches were new."""
+        if self.catchup is None:
+            return 0
+        # Ask for everything peers still log (two weeks), not only the open
+        # epoch: a registration in an epoch that was never anchored reaches
+        # a newcomer no other way, and its search needs it. The close still
+        # takes only the batches after its own window's start.
+        floor = 0.0
+        total = 0
+        for _ in range(max(1, rounds)):
+            got = int(self.catchup(floor) or 0)
+            total += got
+            if not got:   # a peer serves 500 at a time: ask until none is new
+                break
+        return total
+
     def carry_over_paths(self) -> Dict[str, Optional[Path]]:
         """The on-disk carry-over files every close reads as INPUTS."""
         return {

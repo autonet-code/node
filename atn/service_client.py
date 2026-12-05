@@ -365,6 +365,38 @@ def normalize_digest(digest: str) -> str:
     return d[2:] if d.startswith("0x") else d
 
 
+def payer_shortfall(w3: Any, key: str, tok: str, amt: int) -> str:
+    """Why the key's account cannot pay ``amt`` of ``tok`` plus gas, or ''
+    (also '' when it cannot tell: the transaction itself then answers)."""
+    try:
+        from eth_account import Account
+        payer = Account.from_key(key).address
+        erc20 = w3.eth.contract(address=w3.to_checksum_address(tok), abi=[{
+            "name": "balanceOf", "type": "function", "stateMutability": "view",
+            "inputs": [{"name": "a", "type": "address"}],
+            "outputs": [{"name": "", "type": "uint256"}]}])
+        have = int(erc20.functions.balanceOf(payer).call())
+        gas = int(w3.eth.get_balance(payer))
+        hedera = int(w3.eth.chain_id) in (295, 296)
+    except Exception:                                   # noqa: BLE001
+        return ""
+    missing = []
+    if have < amt:
+        missing.append(f"{amt} base units of the token {tok} (it holds {have})")
+    if gas == 0:
+        missing.append("gas (it holds none of the chain's native token)")
+    if not missing:
+        return ""
+    note = ""
+    if hedera and gas == 0:
+        note = (" On Hedera, send the HBAR first: the operator must associate "
+                "the token (the daemon does it once it holds HBAR) before a "
+                "transfer of the token to it can arrive.")
+    return (f"the household's operator {payer} cannot pay: it needs "
+            + " and ".join(missing) + ". Nothing was sent. Ask the owner to "
+            "fund the operator from their wallet, then try again." + note)
+
+
 async def pay_for_service(
     config: Any,
     private_key: str,
@@ -404,6 +436,11 @@ async def pay_for_service(
     if not svc.available:
         return {"error": "Substrate not configured (missing substrate_address "
                          "or rpc_url)."}
+    # Say plainly when the payer cannot pay: the chain's own refusal (a
+    # revert, or an RPC's bare "400 Bad Request") tells an agent nothing.
+    short = payer_shortfall(svc._get_web3(), private_key, norm_token(token), amount)
+    if short:
+        return {"error": short}
     result = await svc.pay_for_service(private_key, norm_token(token), recipient,
                                        amount, request_id)
     if not result.get("success"):

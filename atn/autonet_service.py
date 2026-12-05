@@ -222,6 +222,8 @@ class AutonetBridge:
         # Background drain of remote tool manifests into the discovery
         # index (network tool search). Spawned once gossip is wired.
         self._manifest_pull_task: asyncio.Task | None = None
+        self._imported_tools_task: asyncio.Task | None = None
+        self._associations_task: asyncio.Task | None = None
         self._service_catalog_task: asyncio.Task | None = None
         # Staked review driver (atn/review_driver.py): commits, reveals,
         # finalizes and claims this daemon's agents' ToolBond review
@@ -1474,6 +1476,14 @@ class AutonetBridge:
             # can never stall ingest or fork a close.
             self._manifest_pull_task = asyncio.create_task(
                 self._pull_remote_manifests(library, tool_store))
+            # Tools the DAO imported from another jurisdiction by proposal
+            # (nodes/common/imported_tools.py): queued for the same pull.
+            self._imported_tools_task = asyncio.create_task(
+                self._follow_imported_tools(library))
+            # On Hedera the operator must associate each index token before
+            # it can receive it (the owner's funding transfer reverts).
+            self._associations_task = asyncio.create_task(
+                self._keep_token_associations())
 
             # Services, published and found the way tools are (Decision
             # 2026-11-10): specs gossiped whole on their own topic, kept
@@ -1550,6 +1560,57 @@ class AutonetBridge:
                 store.on_registered = None
             if store is not None and store.on_prices is _announce:
                 store.on_prices = None
+
+    async def _keep_token_associations(self, interval: float = 600.0) -> None:
+        """On Hedera, keep the operator associated with every index token
+        that is a Hedera token (OnChainService.ensure_token_associations),
+        rechecked every ``interval``: it waits for HBAR, and the DAO can
+        add tokens to the index. Elsewhere it returns at once."""
+        from .on_chain import OnChainService
+        while True:
+            try:
+                key = (self._autonet_config.blockchain.private_key
+                       if self._autonet_config is not None else "")
+                svc = OnChainService(self.config)
+                if not key or not svc.available:
+                    return
+                got = await asyncio.to_thread(
+                    lambda: asyncio.run(svc.ensure_token_associations(key)))
+                if got.get("associated"):
+                    log.info("associated the operator with index tokens %s",
+                             ", ".join(got["associated"]))
+                elif got.get("pending"):
+                    log.info("index tokens not yet associated: %s",
+                             got.get("reason", ""))
+                if not got.get("hedera"):
+                    return
+            except asyncio.CancelledError:
+                raise
+            except Exception:                               # noqa: BLE001
+                log.debug("token association check failed", exc_info=True)
+            await asyncio.sleep(interval)
+
+    async def _follow_imported_tools(self, library, interval: float = 600.0) -> None:
+        """Re-read the Registry's imported tools every ``interval`` and hand
+        the list to the library service; a failed read changes nothing."""
+        from nodes.common.imported_tools import IMPORTED_TOOLS_KEY, parse_imported_tools
+        from .config import registry_key_reader
+        read = registry_key_reader(self.config, IMPORTED_TOOLS_KEY)
+        if read is None:
+            return
+        while True:
+            try:
+                raw = await asyncio.to_thread(read)
+                if raw is not None:
+                    got = library.set_imported_tools(parse_imported_tools(raw))
+                    if got.get("queued") or got.get("removed"):
+                        log.info("imported tools: %d queued for fetch, %d removed",
+                                 got.get("queued", 0), got.get("removed", 0))
+            except asyncio.CancelledError:
+                raise
+            except Exception:                               # noqa: BLE001
+                log.debug("imported tools read failed", exc_info=True)
+            await asyncio.sleep(interval)
 
     async def _pull_remote_manifests(self, library, tool_store,
                                      interval: float = 10.0,
@@ -1689,6 +1750,12 @@ class AutonetBridge:
                 except asyncio.CancelledError:
                     pass
             self._manifest_pull_task = None
+            if self._imported_tools_task and not self._imported_tools_task.done():
+                self._imported_tools_task.cancel()
+            self._imported_tools_task = None
+            if self._associations_task and not self._associations_task.done():
+                self._associations_task.cancel()
+            self._associations_task = None
             if self._service_catalog_task and not self._service_catalog_task.done():
                 self._service_catalog_task.cancel()
                 try:

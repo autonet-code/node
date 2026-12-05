@@ -111,6 +111,11 @@ def form_from(msg: dict[str, Any]) -> dict[str, Any]:
     for key in ("settings", "input_schema", "output_schema"):
         if fields.get(key) is not None and not isinstance(fields[key], dict):
             raise ValueError(f"{key} must be an object")
+    if isinstance(fields.get("settings"), dict):
+        # Settings are text in the spec; a number or a flag is written as one.
+        fields["settings"] = {
+            str(k): (json.dumps(v) if isinstance(v, (bool, int, float)) else v)
+            for k, v in fields["settings"].items()}
     if fields.get("measures") is not None and not isinstance(fields["measures"], list):
         raise ValueError("measures must be a list of {measure, quantity}")
     return fields

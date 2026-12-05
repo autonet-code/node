@@ -1531,11 +1531,12 @@ _TOOLS: list[ToolDefinition] = [
         input_schema={
             "type": "object",
             "properties": {
-                "provider_address": {"type": "string"},
-                "token": {"type": "string", "description": "The token to escrow (0x address of a value index token)."},
-                "deposit": {"type": "integer", "description": "Base units of the token to escrow."},
+                "service_id": {"type": "integer", "description": "A service of the provider (its number from find_services): names the provider and, unless 'token' is given, the token its prices are in."},
+                "provider_address": {"type": "string", "description": "The provider, when no service_id is given."},
+                "token": {"type": "string", "description": "The token to escrow (0x address of a value index token); defaults to the service's token."},
+                "deposit": {"type": "integer", "description": "Base units of the token to escrow (USDC has 6 decimals: 1000000 is 1 USDC)."},
             },
-            "required": ["provider_address", "token", "deposit"],
+            "required": ["deposit"],
         },
     ),
     ToolDefinition(
@@ -1548,11 +1549,12 @@ _TOOLS: list[ToolDefinition] = [
         input_schema={
             "type": "object",
             "properties": {
+                "service_id": {"type": "integer", "description": "A service of the provider (from find_services), instead of provider_address."},
                 "provider_address": {"type": "string"},
                 "token": {"type": "string", "description": "The credits' token (0x address)."},
                 "amount": {"type": "integer", "description": "Base units of the token."},
             },
-            "required": ["provider_address", "amount"],
+            "required": ["amount"],
         },
     ),
     ToolDefinition(
@@ -1566,10 +1568,10 @@ _TOOLS: list[ToolDefinition] = [
         input_schema={
             "type": "object",
             "properties": {
+                "service_id": {"type": "integer", "description": "A service of the provider (from find_services), instead of provider_address."},
                 "provider_address": {"type": "string"},
                 "token": {"type": "string", "description": "The credits' token (0x address)."},
             },
-            "required": ["provider_address"],
         },
     ),
     ToolDefinition(
@@ -3885,6 +3887,12 @@ async def _request_service(runtime: Runtime, input: dict[str, Any]) -> dict[str,
     reply["paid_directly"] = {"tx_hash": paid.get("tx_hash"),
                               "request_id": paid["request_id"], "token": token,
                               "amount": price}
+    if reply.get("error"):
+        # An error reply reaches the agent as its text alone, so the payment
+        # to resend on goes in the text too.
+        reply["error"] = (f"{reply['error']} (resend with paid_directly = "
+                          f"{{\"tx_hash\": \"{paid.get('tx_hash')}\", "
+                          f"\"request_id\": \"{paid['request_id']}\"}})")
     return reply
 
 
@@ -3940,8 +3948,22 @@ async def _credits(runtime: Runtime, input: dict[str, Any], kind: str) -> dict[s
                             for ch in (book.all_open() if book is not None else [])
                             if str(ch.get("payer", "")).lower() == payer.lower()]}
     provider = str(input.get("provider_address") or "").strip()
+    if input.get("service_id") not in (None, ""):
+        # A service names its provider and, in its price list, its token.
+        ref = await _service_ref(runtime, input)
+        if ref.get("error"):
+            return ref
+        provider = ref["provider"]
+        if not input.get("token"):
+            from .service_prices import price_token
+            _, price_list = await _service_terms(runtime, ref["spec_digest"], provider)
+            token = price_token(price_list)
+            if token:
+                input = {**input, "token": token}
     if not provider:
-        return {"error": "Missing required field: 'provider_address'"}
+        return {"error": "Name the provider: 'service_id' (a service of theirs, "
+                         "from find_services; its token is used) or "
+                         "'provider_address' with 'token'"}
     amount = 0
     if kind != "close":
         try:

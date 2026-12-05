@@ -571,7 +571,7 @@ class ATNConfig:
 # Read before joining by find_services / market_services / network_status.
 NOT_JOINED_MESSAGE = "Not joined: register an agent to join the network."
 # Short worst-case wait for an ATN_REGISTRY_URL override fetch.
-_REGISTRY_FETCH_TIMEOUT = 4.0
+_REGISTRY_FETCH_TIMEOUT = 15.0
 
 
 def not_joined_state() -> dict[str, Any]:
@@ -1144,6 +1144,46 @@ def registry_seed_source(an: "RPBConfig") -> "Callable[[], list[str] | None] | N
     return read
 
 
+def _read_key_file(path: Any) -> str:
+    """The hex key held in ``autonet.private_key_file`` (one line, with or
+    without 0x), read at start so the key is never copied into config."""
+    if not path:
+        return ""
+    try:
+        raw = Path(os.path.expanduser(str(path))).read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        log.warning("autonet.private_key_file unreadable: %s", exc)
+        return ""
+    return raw if raw.startswith("0x") else "0x" + raw
+
+
+def registry_key_reader(an: "RPBConfig", name: str) -> "Callable[[], str | None] | None":
+    """A reader of ``jurisdiction.<id>.<name>`` in the DAO Registry at the
+    latest block, for a running daemon to follow ('' when unset, None on a
+    failed read). None when there is no Registry to read."""
+    registry = str(getattr(an, "dao_registry_address", "") or "")
+    rpc = str(getattr(an, "rpc_url", "") or "")
+    if not registry or not rpc or _registry_override_url():
+        return None
+    jid = getattr(an, "jurisdiction_id", "") or "autonet"
+    prefix = f"jurisdiction.{jid}.{name}"
+
+    def read() -> str | None:
+        try:
+            from web3 import Web3
+            w3 = Web3(Web3.HTTPProvider(rpc, request_kwargs={
+                "timeout": _REGISTRY_FETCH_TIMEOUT}))
+            reg = w3.eth.contract(address=Web3.to_checksum_address(registry),
+                                  abi=_REGISTRY_READ_ABI)
+            keys = reg.functions.getAllKeys().call()
+            values = reg.functions.getAllValues().call()
+        except Exception as exc:                            # noqa: BLE001
+            log.debug("Registry read of %s failed: %s", prefix, exc)
+            return None
+        return next((str(v) for k, v in zip(keys, values) if k == prefix), "")
+    return read
+
+
 def _load_registry_seed(jurisdiction_id: str = "autonet") -> dict[str, Any]:
     """Resolve network + contract defaults for ``jurisdiction_id``.
 
@@ -1485,7 +1525,8 @@ def _load_autonet_config(raw: dict[str, Any]) -> RPBConfig:
         gas_decimals=int(resolved.get("gas_decimals", 18)),
         block_explorer=resolved.get("block_explorer", ""),
         data_url=resolved.get("data_url", ""),
-        private_key=resolved.get("private_key", ""),
+        private_key=(resolved.get("private_key", "")
+                     or _read_key_file(resolved.get("private_key_file", ""))),
         wallet_address=resolved.get("wallet_address", ""),
         dao_address=resolved.get("dao_address", ""),
         jurisdiction_id=resolved.get("jurisdiction_id", "autonet"),

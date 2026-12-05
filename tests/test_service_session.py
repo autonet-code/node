@@ -416,7 +416,9 @@ async def test_the_provider_charges_and_asks_for_vouchers_as_credits_run_low():
     assert len(b.asked) == len(provider.checked) == len(set(totals))
     # The opening's balance first, then the provider's count with each ask
     # and after each voucher.
-    assert b.balances[0] == (0, 20) and b.balances[-1] == (60, 80)
+    # The provider reports usage as it goes and at the end: the last
+    # balance is the session's final count, not the one at the last voucher.
+    assert b.balances[0] == (0, 20) and b.balances[-1] == (70, 80)
 
 
 @trio_test

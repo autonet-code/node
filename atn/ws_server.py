@@ -1,4 +1,4 @@
-"""WebSocket server — the single transport for ATN's frontend.
+﻿"""WebSocket server â€” the single transport for ATN's frontend.
 
 One WebSocket connection handles everything:
   - Request-response: client sends {type, msg_id, ...}, server responds {msg_id, result}
@@ -50,7 +50,7 @@ log = logging.getLogger(__name__)
 
 # Suppress noisy websockets handshake errors (e.g. bare TCP probes from
 # port-in-use checks, or clients connecting before the upgrade completes).
-# These are non-fatal — the library handles them — but the full tracebacks
+# These are non-fatal â€” the library handles them â€” but the full tracebacks
 # confuse users.
 logging.getLogger("websockets").setLevel(logging.CRITICAL)
 
@@ -62,7 +62,7 @@ DEFAULT_PORT = 7700
 # inbound-private-key handlers are here too: over a proxied/remote link the WS
 # hop is plain ws:// (TLS terminates at the proxy), so a private key in the
 # payload would cross the wire in plaintext. Checked at the top of
-# _handle_message, before any dispatch — so the execute_tool fallthrough cannot
+# _handle_message, before any dispatch â€” so the execute_tool fallthrough cannot
 # bypass it.
 # RepToken (OpenZeppelin ERC20Votes + ERC20Permit) surface the operator
 # flow uses: delegation state and delegateBySig.
@@ -106,7 +106,7 @@ KEY_LOCAL_ONLY_MESSAGES = frozenset({
     "secrets_put",
     "secrets_delete",
     # secrets_import reads a raw VALUE out of the host environment and writes
-    # it into the vault — same custody profile as secrets_put (the value never
+    # it into the vault â€” same custody profile as secrets_put (the value never
     # leaves the daemon, but the mutation must be owner+local).
     "secrets_import",
     # secrets_config MUTATES daemon config (worker isolation, root allowance).
@@ -149,7 +149,7 @@ def owner_challenge_text(action: str, nonce: str) -> str:
 # client) or a direct on-chain payment (``_direct_gate``), with the request
 # id consumed against a persisted replay set. That is a strictly stronger
 # credential than a session login: every call costs its price.
-# See docs/services_market.md §3 ("authenticates the channel, validates
+# See docs/services_market.md Â§3 ("authenticates the channel, validates
 # vouchers"). Nothing else is reachable from such a session.
 PAYMENT_AUTHORIZED_MESSAGES = frozenset({
     "service_request",
@@ -157,7 +157,7 @@ PAYMENT_AUTHORIZED_MESSAGES = frozenset({
 
 # The secrets vault surface (owner-only, HUMAN-ONLY by construction: these
 # exist solely as WS handlers and are never registered in any agent tool
-# surface). Values are WRITE-ONLY — no handler ever returns one.
+# surface). Values are WRITE-ONLY â€” no handler ever returns one.
 _SECRETS_MESSAGES = frozenset({
     "secrets_status",
     "secrets_put",
@@ -256,7 +256,7 @@ _UNLOGGED = frozenset({"agent_activity", "auth_response", "auth_status",
 
 # For scoped sessions, the message keys that name a target agent. Every one
 # present must resolve to an agent inside the session's subtree, else the call
-# is refused — clamping caller_id alone is insufficient because these tools read
+# is refused â€” clamping caller_id alone is insufficient because these tools read
 # the target straight from the message and ignore caller_id.
 _TARGET_ARG_KEYS = ("agent_id", "target", "parent_id", "id")
 
@@ -277,7 +277,7 @@ class WSAuthor:
     Adapts a ClientSession into the `author` an InputPolicy.evaluate() expects
     (exposes at least ``id`` and ``is_bot``). The extra fields (local / owner /
     conn_id / root_agent_id) are what a future InputArbiter needs to build a
-    SurfaceId and reason about ownership — threaded now so P3 can gate without
+    SurfaceId and reason about ownership â€” threaded now so P3 can gate without
     re-plumbing. A WS client is always a human driver, never a bot."""
 
     id: str                          # the session's root agent id ("" = unscoped owner)
@@ -314,7 +314,7 @@ class WebSocketBridge:
         self.port = port
         # The REMOTE (auth-required) listener. Empty remote_host => disabled
         # (local-only daemon, the default). Custody is gated on WHICH listener
-        # accepted a connection — never on remote_address — because a reverse
+        # accepted a connection â€” never on remote_address â€” because a reverse
         # proxy makes every remote peer look like loopback. The privileged
         # local listener a proxy physically cannot reach from off-box is the
         # only place keys export or the no-auth bypass apply.
@@ -331,7 +331,7 @@ class WebSocketBridge:
         # Input-seam policy (Surface contract). AllowAll by default; the runtime
         # overrides it via register_surface() -> _make_ws_input_policy(). The
         # single-writer decision itself lives in the runtime-owned InputArbiter
-        # (a gate ABOVE this policy), not here — this stays the per-surface seam.
+        # (a gate ABOVE this policy), not here â€” this stays the per-surface seam.
         from .surface import AllowAll, InputPolicy  # local import avoids cycle
         self.policy: InputPolicy = AllowAll()
         # Host-discovery runner (OS probe). Lazily built on first secrets_probe
@@ -360,7 +360,7 @@ class WebSocketBridge:
             self.runtime.events.subscribe(None, self._on_event)
             self._event_handler_registered = True
 
-        # §12: give the InputArbiter a liveness view over ws: tokens so hand-off
+        # Â§12: give the InputArbiter a liveness view over ws: tokens so hand-off
         # skips dead ws surfaces. Backward-compat: only if the arbiter supports
         # the setter (older runtimes constructed it without one).
         arbiter = getattr(self.runtime, "input_arbiter", None)
@@ -375,7 +375,7 @@ class WebSocketBridge:
         if callable(setter):
             setter(self._serve_p2p_service_request, asyncio.get_running_loop())
 
-        # Privileged local listener — full control, key export, no handshake.
+        # Privileged local listener â€” full control, key export, no handshake.
         self._server = await websockets.serve(
             lambda ws: self._handle_client(ws, local=True),
             self.host,
@@ -395,15 +395,15 @@ class WebSocketBridge:
         except Exception as exc:                          # noqa: BLE001
             log.warning("Agent API did not start: %s", exc)
 
-        # Remote listener — auth-required, export-denied. Refuses to start
+        # Remote listener â€” auth-required, export-denied. Refuses to start
         # without a pre-configured owner_wallet (no trust-on-first-use on a
         # network-reachable socket).
         # The remote listener is safe to start whenever a bind host is given:
-        # BOTH auth paths fail closed — a signer that is neither the configured
+        # BOTH auth paths fail closed â€” a signer that is neither the configured
         # owner nor a known agent address is denied. (There is no
         # trust-on-first-use anywhere.) With no owner_wallet, only agent
-        # self-auth works — a holder of an agent's own key signs in as that
-        # agent, scoped to its subtree — which needs no owner configured.
+        # self-auth works â€” a holder of an agent's own key signs in as that
+        # agent, scoped to its subtree â€” which needs no owner configured.
         if self.remote_host:
             self._remote_server = await websockets.serve(
                 lambda ws: self._handle_client(ws, local=False),
@@ -441,7 +441,7 @@ class WebSocketBridge:
     # The WS bridge is a first-class registered Surface: a long-lived,
     # bidirectional bridge with an input seam (self.policy) and a lifecycle
     # (start/stop). Output already flows via the shared EventBus, so the bridge
-    # contributes no agent-facing tools of its own — the browser IS the tool
+    # contributes no agent-facing tools of its own â€” the browser IS the tool
     # surface. agent_tools/call_surface_tool exist to structurally satisfy the
     # Surface protocol; both are inert.
     # ------------------------------------------------------------------
@@ -477,14 +477,14 @@ class WebSocketBridge:
         sid = self._surface_id_for(session)
         if arbiter.is_active(sid):
             return None
-        # §12 ghost-holder recovery: the denial may be because a dead ws:
+        # Â§12 ghost-holder recovery: the denial may be because a dead ws:
         # surface is still holding the mic (its session closed but release_for
         # never fired, or it was captured before disconnect). Validate the
         # holder; if it's a ws: token with no live session, release it (auto-
         # hands to a live surface / frees the mic) and re-run the gate ONCE.
         holder = arbiter.holder_token()
         if holder and holder.startswith("ws:") and not self._ws_token_live(holder):
-            log.info("[arbiter] gate denied to %s; holder %s is a dead ws surface — releasing",
+            log.info("[arbiter] gate denied to %s; holder %s is a dead ws surface â€” releasing",
                      sid.token, holder)
             arbiter.release_for(holder)
             if arbiter.is_active(sid):
@@ -560,13 +560,13 @@ class WebSocketBridge:
             session.scope_ids = None          # full fleet
         self._sessions[ws] = session
         # Register this connection as an input surface with the single-writer
-        # arbiter — but ONLY once authorized (M6). A remote session is unauthed at
+        # arbiter â€” but ONLY once authorized (M6). A remote session is unauthed at
         # connect; registering it here would let an unauthenticated peer sit in
         # the arbiter's connected set and passively capture a freed mic
         # (release_for auto-hands to the most-recently-registered surface),
         # silently dropping the real user's input. Local sessions are pre-authed
         # as owner and register now; remote sessions register at auth success
-        # (see _handle_auth_response). Registration does NOT grab the mic — the
+        # (see _handle_auth_response). Registration does NOT grab the mic â€” the
         # first genuine inbound auto-acquires when the mic is free.
         if session.authed:
             self._register_input_surface(session)
@@ -574,7 +574,7 @@ class WebSocketBridge:
 
         # Per-connection outbound event queue + writer task. _on_event enqueues
         # (non-blocking); the writer drains to the socket. A slow client fills
-        # its own queue and drops its own events — it cannot backpressure the
+        # its own queue and drops its own events â€” it cannot backpressure the
         # EventBus and stall every agent's streaming output.
         session.event_queue = asyncio.Queue(maxsize=2000)
         writer_task = asyncio.create_task(self._event_writer(ws, session))
@@ -590,6 +590,17 @@ class WebSocketBridge:
                 await self._send_auth_challenge(ws, session)
 
             snapshot_sent = session.authed
+            inflight: set = set()
+
+            async def answer(m: dict) -> None:
+                try:
+                    resp = await self._handle_message(m, session)
+                    await ws.send(json.dumps(resp, default=str))
+                except websockets.ConnectionClosed:
+                    pass
+                except Exception:
+                    log.exception("Client request error")
+
             async for raw in ws:
                 try:
                     msg = json.loads(raw)
@@ -597,6 +608,14 @@ class WebSocketBridge:
                     await ws.send(json.dumps({"ok": False, "error": "Invalid JSON"}))
                     continue
 
+                if session.authed and snapshot_sent:
+                    # Each request answers on its own (by msg_id), so one
+                    # slow chain read does not hold back the ones behind it
+                    # past the app's timeout. Sign-in stays in order above.
+                    t = asyncio.create_task(answer(msg))
+                    inflight.add(t)
+                    t.add_done_callback(inflight.discard)
+                    continue
                 response = await self._handle_message(msg, session)
                 await ws.send(json.dumps(response, default=str))
                 if session.authed and not snapshot_sent:
@@ -747,7 +766,7 @@ class WebSocketBridge:
         else:
             # AGENT SELF-AUTH: the signer holds an agent's own key (exported
             # from this daemon and imported into their wallet). They become
-            # THAT agent, rooted at its own subtree — they cannot name an
+            # THAT agent, rooted at its own subtree â€” they cannot name an
             # arbitrary root the way the owner can. Address-as-credential, the
             # same per-agent identity model the rest of ATN uses.
             aid = self.runtime.registry.get_agent_id_by_address(signer)
@@ -1054,13 +1073,13 @@ class WebSocketBridge:
         """Route an incoming message to the appropriate handler.
 
         Three gates run before any normal dispatch, in order:
-          1. KEY CUSTODY — messages that export or carry a raw private key are
+          1. KEY CUSTODY â€” messages that export or carry a raw private key are
              refused unless the connection arrived on the privileged LOCAL
              listener (session.local). Runs first so the execute_tool
              fallthrough can never bypass it.
-          2. AUTH — a remote (non-local) session must complete the handshake
+          2. AUTH â€” a remote (non-local) session must complete the handshake
              before anything but the auth/ping messages is accepted.
-          3. SCOPE/OWNER (in the execute_tool wrapper) — a scoped session may
+          3. SCOPE/OWNER (in the execute_tool wrapper) â€” a scoped session may
              only target its own subtree and may not call owner-only tools.
         """
         msg_id = msg.get("msg_id")
@@ -1105,7 +1124,7 @@ class WebSocketBridge:
 
         # --- Payment-authorized stranger surface ---------------------------
         # A cross-machine buyer cannot complete the handshake (not the owner,
-        # holds no agent key here) — its credential is the on-chain payment the
+        # holds no agent key here) â€” its credential is the on-chain payment the
         # gate verifies. Dispatch it before gate 2. See
         # PAYMENT_AUTHORIZED_MESSAGES.
         if msg_type in PAYMENT_AUTHORIZED_MESSAGES and not session.authed:
@@ -1131,8 +1150,8 @@ class WebSocketBridge:
             }
 
         # Single-writer input arbitration (P3). Additive messages:
-        #   input_request — explicitly ask for the mic for THIS connection.
-        #   input_status  — read the arbiter state (holder + connected surfaces).
+        #   input_request â€” explicitly ask for the mic for THIS connection.
+        #   input_status  â€” read the arbiter state (holder + connected surfaces).
         if msg_type == "input_request":
             arbiter = getattr(self.runtime, "input_arbiter", None)
             if arbiter is None:
@@ -1179,7 +1198,7 @@ class WebSocketBridge:
             except ValueError as exc:
                 return {"msg_id": msg_id, "ok": False, "error": str(exc)}
 
-            # Start the callback server in background — it will wait for
+            # Start the callback server in background â€” it will wait for
             # the redirect and exchange the code for tokens.
             async def _do_oauth() -> None:
                 try:
@@ -1358,7 +1377,7 @@ class WebSocketBridge:
                 return {"msg_id": msg_id, "ok": False, "error": "Missing 'content' field"}
             # G1: delegate_message bypasses send_agent_message, so gate the
             # single-writer arbiter here at the handler (interrupts stay ungated
-            # — stopping a turn is not input).
+            # â€” stopping a turn is not input).
             gate = self._arbiter_gate(session)
             if gate is not None:
                 return {"msg_id": msg_id, "ok": False, **gate}
@@ -1367,7 +1386,7 @@ class WebSocketBridge:
                 return {"msg_id": msg_id, "ok": False, "error": f"Delegate '{agent_id}' is not running"}
             # Reflect reality (finding 8): "injected" only when the running loop
             # actually consumed it; "inbox_fallback" when it raced turn end and
-            # was re-posted to the inbox instead. Legacy truthy (True) → injected.
+            # was re-posted to the inbox instead. Legacy truthy (True) â†’ injected.
             status = delivered if isinstance(delivered, str) else "injected"
             return {"msg_id": msg_id, "ok": True, "result": {"status": status, "agent_id": agent_id}}
 
@@ -1430,7 +1449,7 @@ class WebSocketBridge:
                 return {"msg_id": msg_id, "ok": False, "error": f"Delegate '{agent_id}' is not running"}
             return {"msg_id": msg_id, "ok": True, "result": {"status": "interrupted", "agent_id": agent_id}}
 
-        # Context inspection — session stats and conversation history
+        # Context inspection â€” session stats and conversation history
         if msg_type == "session_stats":
             agent_id = msg.get("agent_id") or ""
             if not agent_id:
@@ -1486,7 +1505,7 @@ class WebSocketBridge:
             return {"msg_id": msg_id, "ok": True,
                     "result": system_prompt_parts(self.runtime, defn, tools=tools)}
 
-        # The canonical agent tool surface — everything an agent can be
+        # The canonical agent tool surface â€” everything an agent can be
         # granted, grouped by the same bundle ids the create-agent flow
         # uses, with each tool's endpoints (name / description / params).
         if msg_type == "tool_surface":
@@ -1506,7 +1525,7 @@ class WebSocketBridge:
             # Which bundles are DAEMON-COUPLED vs genuinely externalizable.
             # Every atn_* bundle's executors take the live Runtime (registry,
             # providers, supervisor), so their manifests are IDENTITY records
-            # over daemon internals — they can never be a subprocess without
+            # over daemon internals â€” they can never be a subprocess without
             # handing it daemon authority. The shell bundle is the exception:
             # its executors take only an input dict, so its code blob is a
             # real runnable program (atn/shell_tools.py __main__).
@@ -1537,7 +1556,7 @@ class WebSocketBridge:
                     "swappable": cat == "shell",
                     "swap_enabled": cat == "shell" and _swap_live,
                 })
-            # Bridge-native (Claude SDK) built-ins — granted via "sdk_builtin".
+            # Bridge-native (Claude SDK) built-ins â€” granted via "sdk_builtin".
             # Schemas live in the SDK; names are the stable contract.
             bundles.append({
                 "id": "sdk_builtin",
@@ -1558,7 +1577,7 @@ class WebSocketBridge:
             return {"msg_id": msg_id, "ok": True,
                     "result": {"bundles": bundles}}
 
-        # Agent cloning — HUMAN-ONLY by construction: these exist solely as
+        # Agent cloning â€” HUMAN-ONLY by construction: these exist solely as
         # WS handlers and are never registered in any agent tool surface, so
         # no agent can invoke (or even name) the capability.
         if msg_type == "clone_agent":
@@ -1579,7 +1598,7 @@ class WebSocketBridge:
                 return {"msg_id": msg_id, "ok": False, "error": result["error"]}
             return {"msg_id": msg_id, "ok": True, "result": result}
 
-        # Registered-tool grants — HUMAN-ONLY by construction (same pattern
+        # Registered-tool grants â€” HUMAN-ONLY by construction (same pattern
         # as clone_agent): granting a tool outside its author lineage is the
         # owner's call, so grant/revoke exist only as WS handlers and are
         # never part of any agent tool surface. docs/tool_substrate.md.
@@ -1588,7 +1607,7 @@ class WebSocketBridge:
             from .tool_security import run_optins
             try:
                 _optins = run_optins(store)
-            except Exception:  # noqa: BLE001 — a listing never fails on it
+            except Exception:  # noqa: BLE001 â€” a listing never fails on it
                 _optins = None
             tools = []
             for record in store.visible_to(None):  # owner sees everything
@@ -1647,7 +1666,7 @@ class WebSocketBridge:
             return {"msg_id": msg_id, "ok": True,
                     "result": {"digest": digest, "revoked_from": agent_id}}
 
-        # Secrets vault surface — owner/full-fleet only (same HUMAN-ONLY
+        # Secrets vault surface â€” owner/full-fleet only (same HUMAN-ONLY
         # construction as clone_agent: WS handlers only, no agent tool ever
         # names these). Gate 1 already forced secrets_put/secrets_delete onto
         # the local listener.
@@ -1797,14 +1816,14 @@ class WebSocketBridge:
             return {"msg_id": msg_id, "ok": True,
                     "result": {"digest": digest, "published": published}}
 
-        # Adoption rail (docs/tool_substrate.md — Adoption): the approval
+        # Adoption rail (docs/tool_substrate.md â€” Adoption): the approval
         # queue is HUMAN-ONLY, like grants. Agents can only propose
         # (adopt_tool, case-by-case granted); installing foreign code is
         # the owner's call, always per-tool.
         #
         # "By construction" USED TO BE FALSE. These handlers sat behind
-        # Gate 2 (authenticated) and nothing else — no scope check, absent
-        # from OWNER_ONLY_TOOLS — so a SCOPED session (a delegated remote
+        # Gate 2 (authenticated) and nothing else â€” no scope check, absent
+        # from OWNER_ONLY_TOOLS â€” so a SCOPED session (a delegated remote
         # link, which by design does not act for the owner) could install
         # foreign pinned code. That was a strictly weaker gate than
         # reading secret NAMES (_SECRETS_MESSAGES above rejects scoped
@@ -1996,7 +2015,7 @@ class WebSocketBridge:
         # ---- Services market (docs/services_market.md) --------------------
         # Provider-side rail: publish a monetizable remote API and serve
         # its requests. register/retire are OWNER surface (selling a tool is
-        # the owner's call — same doctrine as tool grants). service_request
+        # the owner's call â€” same doctrine as tool grants). service_request
         # is the PROVIDER-side entry: a paid client's request, dispatched
         # to the backing local tool once its payment checks out
         # (_credit_gate, _direct_gate).
@@ -2110,7 +2129,7 @@ class WebSocketBridge:
 
         # The MARKET view: every service on-chain, not just what this daemon
         # published. `list_services` reads the daemon-local store, so before
-        # this the app could only ever see its own listings — there was no
+        # this the app could only ever see its own listings â€” there was no
         # way for a human to browse the marketplace at all. Mirrors the
         # agent-side `find_services` tool (agent_tools.py).
         if msg_type == "market_services":
@@ -2166,7 +2185,7 @@ class WebSocketBridge:
         # ArtifactIndex, but that only ingests blob-store artifacts and
         # requires a running library service, while service specs live in the
         # daemon-local store. So embed here with the same underlying
-        # embedder — services stay searchable whether or not autonet is on.
+        # embedder â€” services stay searchable whether or not autonet is on.
         #
         # Categories are NOT declared: the Service struct has no such
         # field, and asking authors to self-classify invites the same
@@ -2183,6 +2202,23 @@ class WebSocketBridge:
 
             store = self.runtime.service_store
             records = list(store.list(include_retired=False))
+            # Every other active service in the jurisdiction's catalog too:
+            # the topics are the market's, not only this daemon's listings.
+            try:
+                from types import SimpleNamespace as _NS
+                from . import service_catalog as _sc
+                _cat = _sc.catalog_for(self.runtime)
+                _have = {r.digest for r in records}
+                for _e in _cat.entries():
+                    _d = str(_e.get("spec_digest") or "").lower().removeprefix("0x")
+                    if not _d or _d in _have or _e.get("active") is False:
+                        continue
+                    _spec = _cat.spec(_d)
+                    if _spec:
+                        _have.add(_d)
+                        records.append(_NS(digest=_d, spec=_spec))
+            except Exception:                              # noqa: BLE001
+                log.debug("service_topics: catalog unavailable", exc_info=True)
             if not records:
                 return {"msg_id": msg_id, "ok": True,
                         "result": {"hits": [], "clusters": []}}
@@ -2252,7 +2288,7 @@ class WebSocketBridge:
                                  "score": round(float(sims[int(i)]), 6)})
 
             # Derived clusters: greedy cosine agglomeration. Deliberately
-            # simple — this is a browsing aid, not consensus, so it does
+            # simple â€” this is a browsing aid, not consensus, so it does
             # not need to be stable across daemons or reproducible.
             try:
                 # 0.18 tuned against a 27-service catalogue: it yields ~9
@@ -2319,12 +2355,24 @@ class WebSocketBridge:
                 addr = str(raw or "").strip()
                 if not addr.startswith("0x") or len(addr) != 42:
                     continue
+                # The read scans the chain's payment logs with blocking calls
+                # (a minute on a slow public RPC): run it on a thread with its
+                # own loop so the daemon keeps answering, and keep each
+                # record a few minutes, since it changes only with payments.
+                import time as _time
+                cache = self.__dict__.setdefault("_provider_record_cache", {})
+                hit = cache.get(addr.lower())
+                if hit is not None and _time.time() - hit[0] < 300:
+                    records[addr.lower()] = hit[1]
+                    continue
                 try:
-                    rec = await svc.get_provider_record(addr)
+                    rec = await asyncio.to_thread(
+                        asyncio.run, svc.get_provider_record(addr))
                 except Exception as exc:                   # noqa: BLE001
                     log.debug("provider_record %s failed: %s", addr, exc)
                     rec = None
                 if rec is not None:
+                    cache[addr.lower()] = (_time.time(), rec)
                     records[addr.lower()] = rec
             return {"msg_id": msg_id, "ok": True,
                     "result": {"records": records}}
@@ -2338,7 +2386,7 @@ class WebSocketBridge:
                 return {"msg_id": msg_id, "ok": False,
                         "error": f"Unknown service digest: {digest[:16]}"}
             # Chain leg: a local retire alone leaves the registry row active,
-            # and buyers pay before dispatch — so the listing keeps taking
+            # and buyers pay before dispatch â€” so the listing keeps taking
             # money for a service that then answers "Service retired".
             chain = await self._retire_service_on_chain(record)
             return {"msg_id": msg_id, "ok": True,
@@ -2350,7 +2398,7 @@ class WebSocketBridge:
 
         # The CONSUMER side of the rail, for a human: buy ONE work item.
         # `service_request` is what a paying counterparty sends US;
-        # `invoke_service` is what the owner's app sends to buy something —
+        # `invoke_service` is what the owner's app sends to buy something â€”
         # pay, dispatch, hand back the result plus a receipt.
         if msg_type == "invoke_service":
             return await self._handle_invoke_service(msg, msg_id)
@@ -2478,7 +2526,7 @@ class WebSocketBridge:
         # User profile
         if msg_type == "get_profile":
             p = self.runtime.user_profile.get_profile()
-            # Goals are now agents — build from registry
+            # Goals are now agents â€” build from registry
             agent_goals = []
             for defn, status in self.runtime.list_agents():
                 agent_goals.append({
@@ -2776,7 +2824,7 @@ class WebSocketBridge:
                 return {"msg_id": msg_id, "ok": False, "error": str(exc)}
 
         # Dependent side: THIS daemon's sponsor. Daemon-level, keyed on the
-        # owner wallet — there is no per-agent sponsor setting
+        # owner wallet â€” there is no per-agent sponsor setting
         # (docs/sponsored_inference.md).
         if msg_type == "get_my_sponsor":
             def _rpb_last_budget() -> int:
@@ -2834,7 +2882,7 @@ class WebSocketBridge:
             rpb_cfg = self.runtime._config.autonet
             if sponsor_address and not (getattr(rpb_cfg, "owner_wallet", "") or ""):
                 return {"msg_id": msg_id, "ok": False,
-                        "error": "configure an owner wallet first — it is the "
+                        "error": "configure an owner wallet first â€” it is the "
                                  "identity a sponsor binds"}
             try:
                 from .config import save_sponsor_address_to_config
@@ -2950,7 +2998,7 @@ class WebSocketBridge:
             sponsor_address = msg.get("sponsor_address", "")
             # Owner-rooted registration (optional). When owner_sig is present
             # the agent is registered via registerAgentBound(owner, parent,
-            # ownerSig); absent → plain registerAgent exactly as before.
+            # ownerSig); absent â†’ plain registerAgent exactly as before.
             owner = msg.get("owner", "")
             parent = msg.get("parent", "")
             owner_sig = msg.get("owner_sig", "")
@@ -2971,7 +3019,7 @@ class WebSocketBridge:
                 # Surface the agent's private key on a SUCCESSFUL registration
                 # so the (local) user can import it into MetaMask and later sign
                 # in remotely AS this agent (address-as-credential). Localhost
-                # only — this whole message type is in KEY_LOCAL_ONLY_MESSAGES,
+                # only â€” this whole message type is in KEY_LOCAL_ONLY_MESSAGES,
                 # and we re-assert session.local as defense-in-depth. The key is
                 # never returned over the remote listener.
                 # Never for an external agent: its key is the operator's, which
@@ -2985,7 +3033,7 @@ class WebSocketBridge:
                                     "registration (local connection)", agent_id)
                 # Notify all connected clients so any open view (Network tab,
                 # agent list) re-pulls and shows the now-registered address,
-                # instead of sitting on a stale snapshot ("Address: pending…").
+                # instead of sitting on a stale snapshot ("Address: pendingâ€¦").
                 if result.get("success"):
                     await self.runtime.events.emit(Event(
                         type=EventType.AGENT_REGISTERED,
@@ -3011,7 +3059,7 @@ class WebSocketBridge:
         # Phase 12: registration is daemon-signed in one shot, so the
         # frontend no longer needs a "confirm" round-trip. The handler
         # is kept for back-compat with older clients but never overwrites
-        # identity.address — the agent's on-chain address is its own
+        # identity.address â€” the agent's on-chain address is its own
         # daemon-held key, never the user's wallet.
         if msg_type == "confirm_agent_registration":
             agent_id = msg.get("agent_id", "")
@@ -3107,7 +3155,7 @@ class WebSocketBridge:
             except Exception as exc:
                 return {"msg_id": msg_id, "ok": False, "error": str(exc)}
 
-        # Tool-economy graph — registrations + declared-dep DAG
+        # Tool-economy graph â€” registrations + declared-dep DAG
         # + recent per-digest mint (world consensus state), merged with the
         # local tool store (display names) and the service store (asks).
         # Powers the economy visualization. Empty result when the world
@@ -3139,6 +3187,38 @@ class WebSocketBridge:
                             "local": True,
                         })
 
+                # The tools other households published that this daemon
+                # holds the manifest of (the ones search finds), before any
+                # epoch-close has recorded them: the catalog lists them too.
+                try:
+                    from nodes.common.pruned_tools import is_pruned
+                    from .tool_search import network_manifests
+                    have = {t["digest"] for t in tools}
+                    from .tool_search import _library
+                    _lib = _library(self.runtime)
+                    _src = getattr(_lib, "imported_source", None)
+                    for d, m in network_manifests(self.runtime).items():
+                        if d in have or is_pruned(d) or \
+                                str(m.get("name") or "").startswith("atn_"):
+                            continue
+                        tools.append({
+                            "digest": d,
+                            "name": m.get("name", ""),
+                            "description": m.get("description", ""),
+                            "author": m.get("author", ""),
+                            "trust_class": m.get("trust_class", ""),
+                            "origin": ("imported" if _src and _src(d) else "network"),
+                            "imported_from": (_src(d) if _src else "") or None,
+                            "published": True,
+                            "enabled": False,
+                            "fee_atn": 0,
+                            "version_of": m.get("version_of"),
+                            "dependencies": m.get("dependencies") or [],
+                            "local": False,
+                        })
+                except Exception as e:  # noqa: BLE001 â€” local rows still answer
+                    log.debug("economy_graph: network manifests unavailable: %s", e)
+
                 services = []
                 svc_store = getattr(self.runtime, "service_store", None)
                 if svc_store is not None:
@@ -3167,7 +3247,7 @@ class WebSocketBridge:
             except Exception as e:
                 return {"msg_id": msg_id, "ok": False, "error": str(e)}
 
-        # Recent reviews for one tool (v3) — the Substrate view's review
+        # Recent reviews for one tool (v3) â€” the Substrate view's review
         # drawer. Local attestation rows (axes, score, note text) plus
         # the tool's drifted position from the world service.
         if msg_type == "tool_reviews":
@@ -3247,7 +3327,7 @@ class WebSocketBridge:
                 if raw is None:
                     return {"msg_id": msg_id, "ok": True, "result": {
                         "owner": owner, "available": False,
-                        "reason": "Chain read failed — is the RPC reachable?",
+                        "reason": "Chain read failed â€” is the RPC reachable?",
                     }}
                 try:
                     from nodes.common.federated_reconcile import (
@@ -3361,7 +3441,7 @@ class WebSocketBridge:
                 owner_filter = (msg.get("owner", "") or "").lower()
 
                 # Chain reads run in worker threads (they're synchronous
-                # web3 HTTP calls — on the event loop a 15-agent fleet
+                # web3 HTTP calls â€” on the event loop a 15-agent fleet
                 # starves the websocket keepalive and the client sees a
                 # 1011 disconnect). Bounded concurrency keeps the RPC
                 # polite; a failure anywhere surfaces as an error rather
@@ -3410,7 +3490,7 @@ class WebSocketBridge:
             # at the agent's current nonce; the daemon submits rotateOwner
             # signed by THAT agent's own daemon-held key. No raw keys cross
             # the wire (only signatures), so this stays owner-authed but
-            # remotely reachable — unlike register_agent_on_chain. Per-agent
+            # remotely reachable â€” unlike register_agent_on_chain. Per-agent
             # failures don't abort the batch.
             new_owner = msg.get("new_owner", "")
             parent = msg.get("parent", "")
@@ -3495,7 +3575,7 @@ class WebSocketBridge:
             except Exception as e:
                 return {"msg_id": msg_id, "ok": False, "error": str(e)}
 
-        # Pre-substrate handlers — investment/share/dividend/sponsor surface
+        # Pre-substrate handlers â€” investment/share/dividend/sponsor surface
         # was deleted with the contract nuke. These return an explicit
         # deprecation error so the UI can hide the affected panels rather
         # than silently fail. Substrate-native equivalents (if any) will
@@ -3521,9 +3601,9 @@ class WebSocketBridge:
                     return {"msg_id": msg_id, "ok": False, "error": "Substrate not configured"}
                 agents_list = await svc.get_all_registered_agents()
 
-                # Build lookup: on-chain address → local agent metadata.
+                # Build lookup: on-chain address â†’ local agent metadata.
                 # Phase 12: agents are always identified by their own
-                # daemon-held address — no special-case for the root
+                # daemon-held address â€” no special-case for the root
                 # agent or the connected wallet.
                 local_meta = {}
                 reg = self.runtime.registry
@@ -3563,7 +3643,7 @@ class WebSocketBridge:
 
         # Phase 13.3: re-verify cached registered_on_chain flags against
         # Substrate.areRegistered. Manual trigger because the contract is
-        # only redeployed during dev — boot-time auto-reconcile would burn
+        # only redeployed during dev â€” boot-time auto-reconcile would burn
         # an RPC every start for the vast majority of runs where nothing
         # has changed.
         if msg_type == "rpb_reconcile_registrations":
@@ -3643,7 +3723,7 @@ class WebSocketBridge:
 
         # Chat attachment upload (clipboard paste / attach button). The
         # frontend sends bytes; we persist under data_dir/attachments/ and
-        # return the PATH — the chat message then references the path as
+        # return the PATH â€” the chat message then references the path as
         # plain text and any agent with a file-read tool views it (Claude
         # bridge Read renders images; codex has view_image). Content-addressed
         # filename => repeat pastes of the same image dedupe for free.
@@ -3746,7 +3826,7 @@ class WebSocketBridge:
                         "error": f"No key stored for agent '{agent_id}'"}
             defn = self.runtime.registry._agents.get(agent_id)
             address = defn.identity.address if (defn and defn.identity) else ""
-            # Log that an export happened — never the key itself.
+            # Log that an export happened â€” never the key itself.
             log.warning("Private key exported for agent '%s' (local connection)", agent_id)
             return {"msg_id": msg_id, "ok": True,
                     "result": {"agent_id": agent_id, "address": address, "private_key": key}}
@@ -3754,7 +3834,7 @@ class WebSocketBridge:
         # Strip protocol fields, pass only tool arguments.
         # Note: "type" is the routing field but also a valid arg for some tools
         # (e.g. post_message).  We strip it since the JSON object can't have two
-        # "type" keys anyway — clients should use "message_type" for post_message.
+        # "type" keys anyway â€” clients should use "message_type" for post_message.
         args = {k: v for k, v in msg.items()
                 if k not in ("msg_id", "type", "_activity_logged", "_note")}
         # Tag client-initiated post_message with source="user" so the target
@@ -3764,8 +3844,8 @@ class WebSocketBridge:
 
         # --- Gate 3: scope/owner authorization (default-deny at the target) -
         # A scoped session may only call non-owner tools that target its own
-        # subtree. Clamping caller_id is NOT enough — the dangerous tools read
-        # an explicit agent_id/target and ignore caller_id — so we validate
+        # subtree. Clamping caller_id is NOT enough â€” the dangerous tools read
+        # an explicit agent_id/target and ignore caller_id â€” so we validate
         # every named target against the subtree here, before dispatch.
         authz_err = self._authorize_tool_call(msg_type, msg, session)
         if authz_err:
@@ -3773,7 +3853,7 @@ class WebSocketBridge:
 
         # caller_id: a full-fleet session may act as any agent (today's UI
         # behavior). A scoped session is clamped to its own root. When no
-        # caller is named, the call is the OWNER's ("" → owner-trusted,
+        # caller is named, the call is the OWNER's ("" â†’ owner-trusted,
         # parentless creates).
         if session.scope_ids is None:
             caller_id = msg.get("caller_id") or ""
@@ -3782,7 +3862,7 @@ class WebSocketBridge:
         result = await execute_tool(msg_type, args, self.runtime, caller_id=caller_id)
 
         # Tools signal errors by returning {"error": "..."} with a truthy value.
-        # Some tools include "error": None as a data field — that's not an error.
+        # Some tools include "error": None as a data field â€” that's not an error.
         if result.get("error"):
             return {"msg_id": msg_id, "ok": False, "error": result["error"]}
         return {"msg_id": msg_id, "ok": True, "result": result}
@@ -3840,7 +3920,7 @@ class WebSocketBridge:
     # ------------------------------------------------------------------
 
     def _live_secret_holders(self, service: str) -> list[str]:
-        """Agents whose LIVE broker session includes ``service`` — they may
+        """Agents whose LIVE broker session includes ``service`` â€” they may
         hold a staged copy of the OLD value until release/exit."""
         holders = {
             str(g.get("agent_id"))
@@ -3854,7 +3934,7 @@ class WebSocketBridge:
         """The five secrets_* handlers. Caller (_handle_message) has already
         enforced owner/full-fleet scope and the local-listener custody gate on
         the mutating types. NO handler ever returns a secret VALUE."""
-        # Log/alarm reads need no keystore — handle them first so they work
+        # Log/alarm reads need no keystore â€” handle them first so they work
         # even when pyrage/the vault is not provisioned.
         if msg_type == "secrets_usage_log":
             audit = getattr(self.runtime, "secret_audit", None)
@@ -3887,7 +3967,7 @@ class WebSocketBridge:
             if msg.get("refresh"):
                 try:
                     await hd.scan()
-                except Exception as exc:  # noqa: BLE001 — a scan failure is not fatal
+                except Exception as exc:  # noqa: BLE001 â€” a scan failure is not fatal
                     log.debug("secrets_probe: scan failed", exc_info=True)
                     return {"msg_id": msg_id, "ok": False,
                             "error": f"host scan failed: {exc}"}
@@ -3899,14 +3979,14 @@ class WebSocketBridge:
 
         if msg_type == "secrets_config":
             # Config surface (worker isolation + root allowance). Needs no vault
-            # keystore — handle before the keystore acquisition so a read-only
+            # keystore â€” handle before the keystore acquisition so a read-only
             # GET works even when the vault is unprovisioned.
             return await self._handle_secrets_config(msg, msg_id)
 
         from .vault_setup import _keystore, write_policy_map
         try:
             ks = _keystore()
-        except Exception as exc:  # noqa: BLE001 — pyrage missing / vault absent
+        except Exception as exc:  # noqa: BLE001 â€” pyrage missing / vault absent
             return {"msg_id": msg_id, "ok": False,
                     "error": f"vault keystore unavailable: {exc}"}
 
@@ -3952,7 +4032,7 @@ class WebSocketBridge:
                     # allowance: a spec that literally names a dotted service or
                     # a bundle containing one must NOT resolve it.
                     return [s for s in ks.resolve_spec(wish) if "." not in s]
-                except Exception:  # noqa: BLE001 — fail closed
+                except Exception:  # noqa: BLE001 â€” fail closed
                     return []
 
             # ``resolved`` is the agent's own authored wish expanded; it is NOT
@@ -3978,7 +4058,7 @@ class WebSocketBridge:
                         self.runtime._config.secrets.default_root_allowance
                 try:
                     effective = resolve_effective_grant(agent_id, self.runtime)
-                except Exception:  # noqa: BLE001 — display path, fail closed
+                except Exception:  # noqa: BLE001 â€” display path, fail closed
                     effective = []
                 assignments[agent_id] = {
                     "name": getattr(defn, "name", agent_id),
@@ -3996,7 +4076,7 @@ class WebSocketBridge:
                     "live": lg is not None,
                 }
 
-            # Plane B — connector/provider credentials (presence only; managed
+            # Plane B â€” connector/provider credentials (presence only; managed
             # through their existing flows, surfaced here for completeness).
             connectors = {
                 cid: self.runtime.credential_store.exists(cid)
@@ -4010,7 +4090,7 @@ class WebSocketBridge:
                 for p in await self.runtime.provider_list(probe=False):
                     providers.append({"id": p.get("id"),
                                       "configured": bool(p.get("configured"))})
-            except Exception:  # noqa: BLE001 — display-only, degrade quietly
+            except Exception:  # noqa: BLE001 â€” display-only, degrade quietly
                 log.debug("secrets_status: provider_list failed", exc_info=True)
 
             monitor = getattr(self.runtime, "security_monitor", None)
@@ -4053,7 +4133,7 @@ class WebSocketBridge:
                 return {"msg_id": msg_id, "ok": False, "error": "Missing 'value' field"}
             # Authorized egress hosts (plaintext metadata, never secret). If the
             # client omits the field on a NEW secret, prefill from the curated
-            # name→host table so common providers get bound automatically; the
+            # nameâ†’host table so common providers get bound automatically; the
             # owner can edit later. An explicit [] clears binding (value-in-hand).
             raw_hosts = msg.get("authorized_hosts")
             hosts: list[str] | None = None
@@ -4159,7 +4239,7 @@ class WebSocketBridge:
 
         if msg_type == "secrets_import":
             # Import named host env vars into the vault. The raw VALUE is read
-            # from os.environ and handed straight to ks.put_secret — it NEVER
+            # from os.environ and handed straight to ks.put_secret â€” it NEVER
             # appears in any response, log line, or error message. Same name
             # validation as secrets_put.
             names = msg.get("names") or []
@@ -4189,7 +4269,7 @@ class WebSocketBridge:
                 try:
                     existed = name in existing
                     ks.put_secret(name, value)
-                except Exception:  # noqa: BLE001 — never leak the value in the error
+                except Exception:  # noqa: BLE001 â€” never leak the value in the error
                     log.debug("secrets_import: put_secret failed for a name",
                               exc_info=True)
                     invalid.append({"name": name, "reason": "vault write failed"})
@@ -4262,7 +4342,7 @@ class WebSocketBridge:
             if not tokens:
                 spec = "none"
                 tokens = ["none"]
-            # Reject dotted names anywhere in the spec — dotted names are
+            # Reject dotted names anywhere in the spec â€” dotted names are
             # daemon-plane (CredentialStore app.*, agent-key.*) and are never
             # grantable. Mirrors the secrets_put / validate_secret_name idiom.
             for t in tokens:
@@ -4377,7 +4457,7 @@ class WebSocketBridge:
     async def _handle_service_request(
         self, msg: dict[str, Any], msg_id: Any, *, local: bool = False
     ) -> dict[str, Any]:
-        """Provider-side service entry (docs/services_market.md §3).
+        """Provider-side service entry (docs/services_market.md Â§3).
 
         ``local`` says the frame arrived on the privileged LOCAL listener
         (or was synthesized by the owner's own `invoke_service`). It only
@@ -4385,11 +4465,11 @@ class WebSocketBridge:
         listener is refused rather than served for free. Defaults False so
         an un-threaded caller gets the safe answer.
 
-        Wire frame: {spec_digest, request_id, args, payment} → look up the
-        service → check the payment (``_credit_gate`` for the buyer's
-        credits, ``_direct_gate`` for a direct payment) → run the backing
-        tool with the service's settings → record the request in the
-        provider's log → return the result.
+        Wire frame: {spec_digest, request_id, args, payment} â†’ look up the
+        service â†’ check the payment (``_credit_gate`` for the buyer's
+        credits, ``_direct_gate`` for a direct payment) â†’ run the backing
+        tool with the service's settings â†’ record the request in the
+        provider's log â†’ return the result.
 
         The backing implementation of a service is a registered tool the
         owner chose to sell, so dispatch goes through
@@ -4553,10 +4633,17 @@ class WebSocketBridge:
             tool, args, caller_id=None,
             extra_env={"AUTONET_SERVICE_SETTINGS": _json.dumps(record.settings,
                                                                sort_keys=True)})
-        reply = {"msg_id": msg_id, "ok": "error" not in result,
+        # A tool that fails reports it as its output, {"error": ...} (the
+        # composition protocol): that is a failed request, so the buyer is
+        # not charged for it (credits refunded, a direct payment stays good).
+        out = result.get("result")
+        failed_out = (isinstance(out, dict) and out.get("error")
+                      and set(out) <= {"error", "traceback", "detail", "details"})
+        err = result.get("error") or (out.get("error") if failed_out else None)
+        reply = {"msg_id": msg_id, "ok": not err,
                  "result": {"request_id": request_id, **result}}
-        if "error" in result:
-            reply["error"] = f"the service's tool failed: {result['error']}"
+        if err:
+            reply["error"] = f"the service's tool failed: {err}"
         return reply
 
     # ------------------------------------------------------------------
@@ -4591,12 +4678,12 @@ class WebSocketBridge:
           - **Foreign digest**: scan the on-chain registry for the
             digest's provider + ask, resolve their endpoint, pay, and
             call ``service_client.request_service`` cross-daemon. With no
-            chain configured a foreign digest is unresolvable — there is
-            nowhere to look up who serves it — so that fails loudly.
+            chain configured a foreign digest is unresolvable â€” there is
+            nowhere to look up who serves it â€” so that fails loudly.
 
         Signing: WHOEVER PURCHASES SIGNS. The app may attach a payment
-        it already made with the HUMAN's wallet — ``tx_hash`` +
-        ``request_id`` in the message (both or neither) — and the
+        it already made with the HUMAN's wallet â€” ``tx_hash`` +
+        ``request_id`` in the message (both or neither) â€” and the
         handler then pays nothing itself: the proof rides to the
         provider gate, which verifies recipient/amount/replay on-chain
         exactly as it would a stranger's. Without a prepaid proof the
@@ -4642,7 +4729,7 @@ class WebSocketBridge:
         """Run a chain coroutine on a worker thread.
 
         ``on_chain.py``'s methods are ``async def`` but synchronous inside
-        — web3 HTTP, ``estimate_gas``, and a
+        â€” web3 HTTP, ``estimate_gas``, and a
         ``wait_for_transaction_receipt(timeout=120)``. Awaited directly
         they occupy the event loop for the whole tx and the websocket
         keepalive starves (the same failure mode the
@@ -4778,7 +4865,7 @@ class WebSocketBridge:
 
         Returns ``{on_chain: bool, service_id?, tx_hash?, reason?}``. Never
         raises: the local spec is already persisted, so a chain failure
-        downgrades the listing to local-only rather than losing it — the
+        downgrades the listing to local-only rather than losing it â€” the
         caller surfaces ``on_chain`` so the app can say so plainly."""
         from .on_chain import ServiceMarketClient
 
@@ -4818,7 +4905,7 @@ class WebSocketBridge:
         """Flip the on-chain listing inactive for a locally-retired service.
 
         A local retire alone leaves the registry row `active`, and every
-        buyer path pays BEFORE dispatch — so a stale row keeps taking money
+        buyer path pays BEFORE dispatch â€” so a stale row keeps taking money
         for a service that then answers "Service retired". Returns
         ``{on_chain: bool, service_id?, tx_hash?, reason?}``; never raises."""
         from .on_chain import ServiceMarketClient
@@ -4881,13 +4968,13 @@ class WebSocketBridge:
 
         Three outcomes, all of which the receipt distinguishes:
 
-          - ``{"degraded": True}`` — no chain configured, so nothing was
+          - ``{"degraded": True}`` â€” no chain configured, so nothing was
             paid (LOUD warning; the provider-side gate degrades open in
             exactly the same condition, which is what makes a local demo
             possible).
-          - ``{"free": True}`` — chain is up and the ask is zero, so
+          - ``{"free": True}`` â€” chain is up and the ask is zero, so
             nothing was OWED. Not a degrade: the price was zero.
-          - ``{"tx_hash": ..., "request_id": ...}`` — really paid.
+          - ``{"tx_hash": ..., "request_id": ...}`` â€” really paid.
 
         Or ``{"error": ...}``, which the caller turns into an abort.
         """
@@ -4902,7 +4989,7 @@ class WebSocketBridge:
         if not chain_up:
             log.warning(
                 "INVOKE_SERVICE PAYMENT SKIPPED: no chain config "
-                "(substrate_address/rpc_url unset) — buying a work item from "
+                "(substrate_address/rpc_url unset) â€” buying a work item from "
                 "%s WITHOUT paying. The provider gate degrades open in the "
                 "same condition; local-dev only, never against a real "
                 "counterparty.", (recipient or "(unknown)")[:10])
@@ -4910,7 +4997,7 @@ class WebSocketBridge:
 
         if amount <= 0:
             # A zero ask is a giveaway; payForService rejects zero anyway.
-            log.info("invoke_service: ask is 0 — no payment needed")
+            log.info("invoke_service: ask is 0 â€” no payment needed")
             return {"free": True}
 
         key = self._buyer_key()
@@ -5012,7 +5099,7 @@ class WebSocketBridge:
         registry entry, read fresh from the chain for its provider, price
         and active flag (Decision 2026-11-10). Without chain config
         there is no registry to scan and no endpoint to dial, which is a
-        hard failure rather than a degrade — unlike the local path there
+        hard failure rather than a degrade â€” unlike the local path there
         is no counterparty to reach at all.
         """
         from . import service_client
@@ -5022,7 +5109,7 @@ class WebSocketBridge:
         smc = ServiceMarketClient(config)
         if not smc.registry_available:
             return {"msg_id": msg_id, "ok": False,
-                    "error": f"Unknown service digest: {digest[:16]} — it is "
+                    "error": f"Unknown service digest: {digest[:16]} â€” it is "
                              "not published by this daemon, and the "
                              "ServiceRegistry is not configured here, so a "
                              "foreign provider cannot be resolved."}
@@ -5045,11 +5132,11 @@ class WebSocketBridge:
                 match = fresh
         if match is None:
             return {"msg_id": msg_id, "ok": False,
-                    "error": f"Unknown service digest: {digest[:16]} — not in "
+                    "error": f"Unknown service digest: {digest[:16]} â€” not in "
                              "this daemon's store and not registered on chain."}
         if not match.get("active"):
             return {"msg_id": msg_id, "ok": False,
-                    "error": f"Service {digest[:16]} is retired on chain — "
+                    "error": f"Service {digest[:16]} is retired on chain â€” "
                              "nothing to buy."}
 
         provider_address = str(match.get("provider") or "")
@@ -5543,7 +5630,7 @@ class WebSocketBridge:
         #
         # The agent has its own keypair generated at agent creation time
         # (held by the daemon, not the user's wallet). Registration is
-        # ALWAYS daemon-signed from the agent's own key — this includes
+        # ALWAYS daemon-signed from the agent's own key â€” this includes
         # root agents. The user's wallet only funds the
         # agent's address; it never signs the registerAgent tx itself.
         #
@@ -5566,7 +5653,7 @@ class WebSocketBridge:
                 return {
                     "success": False,
                     "mode": "needs_funding",
-                    "error": "Agent address has no gas balance — fund it first.",
+                    "error": "Agent address has no gas balance â€” fund it first.",
                     "agent_address": identity.address,
                     "chain_id": config.chain_id,
                 }
@@ -5577,7 +5664,7 @@ class WebSocketBridge:
         # so other daemons can DHT-resolve this agent's reachability.
         #
         # Phase 12: autonet is registration-driven. If the libp2p host
-        # isn't up yet, this is the moment to start it — clicking
+        # isn't up yet, this is the moment to start it â€” clicking
         # "register on chain" is the user signal that they want the
         # daemon to participate in the wider consensus network.
         autonet = getattr(self.runtime, "autonet", None)
@@ -5612,7 +5699,7 @@ class WebSocketBridge:
         if not peer_id:
             return {
                 "success": False,
-                "error": "libp2p host did not come up in time — try again "
+                "error": "libp2p host did not come up in time â€” try again "
                          "in a moment.",
             }
 
@@ -5772,6 +5859,13 @@ class WebSocketBridge:
             gas_price = int(w3.eth.gas_price or 0)
             r["txs_affordable"] = (r["gas_balance_wei"] // (gas_price * _OPERATOR_TX_GAS)
                                    if gas_price else None)
+            # What the owner's wallet sends when the operator runs short (the
+            # app's Register funds it first): enough for 40 transactions at
+            # today's gas price, so it means the same on every chain.
+            # Rounded up to whole 1e10 wei: Hedera moves value in tinybar and
+            # refuses a transfer with a fraction of one.
+            want = gas_price * _OPERATOR_TX_GAS * 40 if gas_price else 0
+            r["suggested_funding_wei"] = -(-want // 10**10) * 10**10
             rep_addr = getattr(config, "rep_token_address", "") or ""
             owner = r["bound_owner"] if int(r["bound_owner"], 16) else out["owner_wallet"]
             if rep_addr and owner:
@@ -6129,7 +6223,7 @@ class WebSocketBridge:
 
         # Phase 12: agents are always identified by their own
         # daemon-held keypair (root agents included). Check that
-        # one address only — never fall back to the user's wallet.
+        # one address only â€” never fall back to the user's wallet.
         registered = False
         if agent_def.identity.address:
             registered = await svc.is_registered(agent_def.identity.address)
@@ -6149,7 +6243,7 @@ class WebSocketBridge:
                      agent_id, registered, agent_def.identity.address)
 
         if registered:
-            # Detail enrichment only — a read failure must not fail the
+            # Detail enrichment only â€” a read failure must not fail the
             # registration check itself (get_agent_record now raises).
             try:
                 record = await svc.get_agent_record(agent_def.identity.address)
@@ -6204,7 +6298,7 @@ class WebSocketBridge:
                 session.dropped_events += 1
                 if session.dropped_events in (1, 100, 1000):
                     log.warning(
-                        "WS client queue full (%d dropped so far) — slow consumer",
+                        "WS client queue full (%d dropped so far) â€” slow consumer",
                         session.dropped_events,
                     )
 
@@ -6223,7 +6317,7 @@ class WebSocketBridge:
 
 
 
-# Old pidfile-based lock removed — see atn/lock_manager.py for the
+# Old pidfile-based lock removed â€” see atn/lock_manager.py for the
 # OS-level file-locking singleton used by cli.py and run_standalone().
 
 
@@ -6321,8 +6415,8 @@ async def run_standalone(host: str = "localhost", port: int = DEFAULT_PORT) -> N
     """Start ATN with WebSocket server (standalone mode).
 
     Supports interactive commands on stdin:
-      r / restart  — reload config + agents, restart the server
-      q / quit     — clean shutdown
+      r / restart  â€” reload config + agents, restart the server
+      q / quit     â€” clean shutdown
     """
     from .config import load_config
 
@@ -6333,7 +6427,7 @@ async def run_standalone(host: str = "localhost", port: int = DEFAULT_PORT) -> N
 
     config = load_config()
 
-    # Singleton lock — only one ws_server per data_dir
+    # Singleton lock â€” only one ws_server per data_dir
     from .lock_manager import LockManager
     lock = LockManager()
     lock.set_data_dir(config.data_dir)
@@ -6364,7 +6458,7 @@ async def run_standalone(host: str = "localhost", port: int = DEFAULT_PORT) -> N
 
     try:
         rt, bridge = await _init_and_serve(host, port)
-        log.info("ATN running — ws://%s:%d  (r=restart, q=quit)", host, port)
+        log.info("ATN running â€” ws://%s:%d  (r=restart, q=quit)", host, port)
 
         while True:
             cmd_event.clear()
@@ -6381,7 +6475,7 @@ async def run_standalone(host: str = "localhost", port: int = DEFAULT_PORT) -> N
                 await bridge.stop()
                 await rt.stop()
                 rt, bridge = await _init_and_serve(host, port)
-                log.info("ATN restarted — ws://%s:%d  (r=restart, q=quit)", host, port)
+                log.info("ATN restarted â€” ws://%s:%d  (r=restart, q=quit)", host, port)
 
     except (KeyboardInterrupt, asyncio.CancelledError):
         pass

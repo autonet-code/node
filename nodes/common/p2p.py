@@ -3351,7 +3351,9 @@ class AutonetHost:
         they sent (the caller verifies and dedupes)."""
         if not self._host:
             return []
-        peers = self._relay_candidates("")[:max_peers]
+        relays = self._relay_candidates("")
+        peers = (relays + [p for p in self.get_connected_peers()
+                           if p not in relays])[:max_peers]
         out: List[str] = []
         frame = json.dumps(request).encode("utf-8")
 

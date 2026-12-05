@@ -489,6 +489,27 @@ class AutonetService:
 
         driver.catchup = catchup
 
+        # A daemon that just joined (or restarted) asks its peers for the
+        # open epoch's batches right away, so what was published earlier in
+        # the epoch shows up in its search without waiting for the close.
+        # A fresh daemon finds its peers over the first minutes (seeds, then
+        # the DHT), so it asks several times, spread over a quarter hour.
+        def catch_up_on_join() -> None:
+            import time as _time
+            for delay in (20, 40, 60, 120, 180, 480):
+                _time.sleep(delay)
+                try:
+                    got = driver.catch_up_open_epoch()
+                except Exception as e:  # noqa: BLE001 — the close asks again
+                    logger.warning("catch-up on join failed: %s", e)
+                    continue
+                if got:
+                    logger.info("catch-up on join: %d batch(es) from peers", got)
+
+        import threading
+        threading.Thread(target=catch_up_on_join, name="catchup-on-join",
+                         daemon=True).start()
+
     def _init_federated_close_driver(self) -> None:
         """Construct the federated-close driver and subscribe it to
         library epoch-close events.
